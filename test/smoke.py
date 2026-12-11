@@ -109,6 +109,25 @@ with sync_playwright() as p:
     else:
         check("fake output devices available", False, "setup cached no devices")
 
+    # Settings page lists saved sites and "Forget" removes one
+    sw.evaluate("""() => chrome.storage.local.set({ siteRules: {
+        'a.example': { label: 'Fake Audio Output 1', updatedAt: 3 },
+        'b.example': { label: 'Fake Audio Output 2', updatedAt: 3 } } })""")
+    opt = ctx.new_page(); watch(opt, "options-forget")
+    opt.goto(f"chrome-extension://{ext_id}/src/options/options.html")
+    rows = opt.locator("#rules tr")
+    rows.nth(1).wait_for(timeout=5000)
+    before = rows.count()
+    opt.locator("#rules button", has_text="Forget").first.click()
+    for _ in range(20):
+        if rows.count() == 1: break
+        time.sleep(0.25)
+    left = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => Object.keys(r.siteRules || {}))")
+    check("settings page forgets a saved site", before == 2 and rows.count() == 1 and left == ["b.example"],
+          f"rows {before} -> {rows.count()}, siteRules={left}")
+    opt.close()
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+
     # Offscreen engine can be created and answers
     res = sw.evaluate("""async () => {
         await chrome.offscreen.createDocument({ url: 'src/offscreen/offscreen.html', reasons: ['USER_MEDIA'], justification: 'smoke' });

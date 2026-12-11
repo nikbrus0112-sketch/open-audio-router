@@ -12,8 +12,9 @@ async function enumerate() {
   const devices = await navigator.mediaDevices.enumerateDevices();
   const outs = devices.filter((d) => d.kind === 'audiooutput');
   const choices = listChoices(outs);
+  // Offscreen documents only get chrome.runtime, so the service worker caches the list.
   if (choices.length) {
-    chrome.storage.local.set({ devices: choices, devicesUpdatedAt: Date.now() });
+    chrome.runtime.sendMessage({ type: 'cacheDevices', devices: choices }).catch(() => {});
   }
   return outs;
 }
@@ -94,7 +95,14 @@ async function stop({ tabId }) {
 function list() {
   return {
     ok: true,
-    sessions: [...sessions.entries()].map(([tabId, s]) => ({ tabId, label: s.label, percent: s.percent })),
+    sessions: [...sessions.entries()].map(([tabId, s]) => ({
+      tabId,
+      label: s.label,
+      percent: s.percent,
+      sinkId: typeof s.ctx.sinkId === 'string' ? s.ctx.sinkId : '',
+      gain: s.gain.gain.value,
+      state: s.ctx.state,
+    })),
   };
 }
 

@@ -213,6 +213,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     });
     return;
   }
+  if (msg.type === 'cacheDevices' && Array.isArray(msg.devices)) {
+    chrome.storage.local.set({ devices: msg.devices, devicesUpdatedAt: Date.now() });
+    return;
+  }
   if (msg.type === 'captureEnded') {
     stopForce(msg.tabId);
     return;

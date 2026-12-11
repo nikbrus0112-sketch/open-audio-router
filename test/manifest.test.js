@@ -61,3 +61,9 @@ test('every HTML page references scripts/styles that exist and has no inline scr
     assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), `${page} has an inline script (blocked by MV3 CSP)`);
   }
 });
+
+test('offscreen engine only uses chrome.runtime (the only extension API offscreen documents get)', () => {
+  const src = readFileSync(join(ROOT, 'src/offscreen/offscreen.js'), 'utf8');
+  const apis = new Set([...src.matchAll(/\bchrome\.([a-zA-Z]+)/g)].map((m) => m[1]));
+  assert.deepEqual([...apis], ['runtime'], `offscreen.js uses chrome.${[...apis].filter((a) => a !== 'runtime').join(', chrome.')}`);
+});
