@@ -26,3 +26,11 @@ jobs:
         run: |
           export CHROME="$(python -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path); p.stop()')"
           python test/smoke.py
+      - name: UI screenshots
+        run: python test/screens.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: test/screens/
+          if-no-files-found: ignore

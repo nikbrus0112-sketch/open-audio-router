@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Component gallery</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../../src/ui/tokens.css" />
+    <link rel="stylesheet" href="../../src/ui/components.css" />
+    <style>
+      body { padding: var(--space-5); }
+      .sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-4); }
+      .demo { display: grid; gap: var(--space-2); align-content: start; }
+      .line { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; min-width: 0; }
+      .label { width: 64px; flex: none; }
+      h1 { font-size: var(--text-lg); margin-bottom: var(--space-4); }
+      .icons { display: flex; gap: var(--space-3); flex-wrap: wrap; color: var(--text); }
+    </style>
+  </head>
+  <body>
+    <h1>Component gallery</h1>
+    <div class="sheet">
+      <section class="demo" data-clip-check>
+        <div class="section-title">Buttons</div>
+        <div class="card demo">
+          <div class="line"><button class="btn">Default</button><button class="btn is-hover">Hover</button><button class="btn is-focus">Focus</button></div>
+          <div class="line"><button class="btn" disabled>Disabled</button><button class="btn btn-primary">Primary</button><button class="btn-plain">Plain link</button></div>
+          <div class="line">
+            <button class="icon-btn" data-icon="gear" aria-label="Settings" title="Settings"></button>
+            <button class="icon-btn is-hover" data-icon="stop" aria-label="Stop" title="Stop"></button>
+            <button class="icon-btn is-focus" data-icon="x" aria-label="Close" title="Close"></button>
+            <button class="icon-btn" data-icon="gear" aria-label="Disabled" disabled></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Pop-up button</div>
+        <div class="card demo">
+          <div class="line"><span class="label muted">Default</span><span class="select" style="flex:1"><select aria-label="Device"><option>MacBook Air Speakers</option><option>AirPods Pro</option></select></span></div>
+          <div class="line"><span class="label muted">Hover</span><span class="select is-hover" style="flex:1"><select aria-label="Device"><option>AirPods Pro</option></select></span></div>
+          <div class="line"><span class="label muted">Focus</span><span class="select" style="flex:1"><select class="is-focus" aria-label="Device"><option>System default</option></select></span></div>
+          <div class="line"><span class="label muted">Long</span><span class="select" style="flex:1"><select aria-label="Device"><option>BlackHole 2ch (Virtual) — a very long device name that must truncate</option></select></span></div>
+          <div class="line"><span class="label muted">Disabled</span><span class="select" style="flex:1"><select aria-label="Device" disabled><option>System default</option></select></span></div>
+        </div>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Toggle and slider</div>
+        <div class="card demo">
+          <div class="line"><input type="checkbox" role="switch" class="switch" aria-label="Off" /><input type="checkbox" role="switch" class="switch" aria-label="On" checked /><input type="checkbox" role="switch" class="switch is-focus" aria-label="Focus" checked /><input type="checkbox" role="switch" class="switch" aria-label="Disabled" disabled /><input type="checkbox" role="switch" class="switch" aria-label="Disabled on" disabled checked /></div>
+          <div class="line"><span class="label muted">0%</span><input type="range" class="slider" min="0" max="300" value="0" aria-label="Volume" style="flex:1" /></div>
+          <div class="line"><span class="label muted">100%</span><input type="range" class="slider" min="0" max="300" value="100" aria-label="Volume" style="flex:1" /></div>
+          <div class="line"><span class="label muted">Focus</span><input type="range" class="slider is-focus" min="0" max="300" value="250" aria-label="Volume" style="flex:1" /></div>
+          <div class="line"><span class="label muted">Disabled</span><input type="range" class="slider" min="0" max="300" value="100" aria-label="Volume" disabled style="flex:1" /></div>
+        </div>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Pills, key caps, field</div>
+        <div class="card demo">
+          <div class="line"><span class="pill" data-tone="ok">Remembered</span><span class="pill" data-tone="accent">Captured</span><span class="pill">Default</span><span class="pill" data-tone="warning">Needs permission</span><span class="pill">Unavailable</span></div>
+          <div class="line"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd><span class="muted small">Capture</span></div>
+          <label class="search"><input class="field" type="search" placeholder="Search sites" aria-label="Search sites" /></label>
+          <label class="search"><input class="field" type="search" value="music" aria-label="Search sites" /></label>
+          <input class="field" type="text" value="Disabled field" aria-label="Disabled field" disabled />
+        </div>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Grouped list</div>
+        <ul class="group">
+          <li class="row"><span data-icon="speaker"></span><span class="row-main truncate">MacBook Air Speakers</span><button class="btn">Test</button></li>
+          <li class="row is-hover"><span data-icon="headphones"></span><span class="row-main truncate">AirPods Pro (hover)</span><button class="btn">Test</button></li>
+          <li class="row"><span data-icon="speaker"></span><span class="row-main truncate">BlackHole 2ch (Virtual) with a long name that truncates nicely</span><button class="btn" disabled>Test</button></li>
+        </ul>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Meter and playing</div>
+        <div class="card demo">
+          <div class="line"><span class="label muted">Silent</span><div class="meter" style="flex:1"><div class="meter-fill"></div><div class="meter-peak"></div></div></div>
+          <div class="line"><span class="label muted">40%</span><div class="meter" style="flex:1; --level: 0.4; --peak: 0.55"><div class="meter-fill"></div><div class="meter-peak"></div></div></div>
+          <div class="line"><span class="label muted">Hot</span><div class="meter" style="flex:1; --level: 0.95; --peak: 1"><div class="meter-fill"></div><div class="meter-peak"></div></div></div>
+          <div class="line"><span class="playing" aria-label="Playing"><i></i><i></i><i></i></span><span class="muted">Playing</span><span class="playing is-idle" aria-label="Silent"><i></i><i></i><i></i></span><span class="muted">Idle</span></div>
+        </div>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Banner, empty, toast</div>
+        <div class="banner"><span data-icon="warning"></span><span class="banner-text">Device names are hidden until you allow it once.</span><button class="btn">Set up</button></div>
+        <div class="card"><div class="empty"><span data-icon="speaker"></span><span>Nothing else is playing.</span></div></div>
+        <div class="toast is-static"><span class="toast-text truncate">Forgot music.example</span><button class="btn">Undo</button></div>
+      </section>
+
+      <section class="demo" data-clip-check>
+        <div class="section-title">Icons</div>
+        <div class="card icons" id="icons"></div>
+      </section>
+    </div>
+    <script type="module">
+      import { icon, ICON_NAMES } from '../../src/ui/icons.js';
+      for (const el of document.querySelectorAll('[data-icon]')) el.append(icon(el.dataset.icon));
+      for (const n of ICON_NAMES) {
+        const s = icon(n);
+        s.setAttribute('aria-label', n);
+        document.getElementById('icons').append(s);
+      }
+      for (const s of document.querySelectorAll('.slider')) s.style.setProperty('--fill', `${(s.value / s.max) * 100}%`);
+      document.documentElement.dataset.ready = '1';
+    </script>
+  </body>
+</html>

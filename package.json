@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "smoke": "python3 test/smoke.py",
+    "screens": "python3 test/screens.py",
     "icons": "python3 scripts/make_icons.py",
     "package": "python3 scripts/package.py"
   },
