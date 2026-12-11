@@ -9,6 +9,7 @@ async function show() {
   list.replaceChildren();
   for (const d of choices) {
     const li = document.createElement('li');
+    li.className = 'row';
     li.textContent = d.label;
     list.append(li);
   }

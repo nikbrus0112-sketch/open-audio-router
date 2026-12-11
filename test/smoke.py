@@ -241,6 +241,17 @@ with sync_playwright() as p:
     st.go_back(); st.wait_for_timeout(200)
     back = st.evaluate("[...document.querySelectorAll('.pane')].filter(p => !p.hidden).map(p => p.id)")
     check("settings routing", about == ["pane-about"] and back == ["pane-devices"], f"#about -> {about}, back -> {back}")
+    # Shortcuts and About (stage 11.3)
+    st.evaluate("location.hash = '#shortcuts'"); st.wait_for_timeout(200)
+    cmds = st.evaluate("""[...document.querySelectorAll('#shortcuts > li')].filter(li => li.offsetParent).map(li => ({
+        name: li.dataset.command, keys: [...li.querySelectorAll('kbd')].map(k => k.textContent).join('') }))""")
+    byname = {c["name"]: c["keys"] for c in cmds}
+    check("settings shortcuts", set(byname) == {"force-route", "cycle-device"} and byname["force-route"].endswith("R") and byname["cycle-device"].endswith("D"),
+          json.dumps(cmds))
+    st.evaluate("location.hash = '#about'"); st.wait_for_timeout(200)
+    version = st.locator("#version").inner_text()
+    manifest_version = json.loads((ROOT / "manifest.json").read_text())["version"]
+    check("settings about version", version == manifest_version and st.locator("#pane-about").is_visible(), f"shown {version!r}, manifest {manifest_version!r}")
     st.close()
 
     # Settings page lists saved sites and "Forget" removes one
