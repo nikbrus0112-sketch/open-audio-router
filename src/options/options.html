@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Open Audio Router · Settings</title>
+    <link rel="stylesheet" href="../ui.css" />
+    <style>
+      body { max-width: 720px; margin: 0 auto; padding: 24px; display: grid; gap: 24px; }
+      section { display: grid; gap: 8px; }
+      h1 { font-size: 20px; }
+      h2 { font-size: 15px; }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      #rules-empty, #devices-empty { margin: 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Open Audio Router</h1>
+
+    <section>
+      <h2>Output devices</h2>
+      <div id="setup-banner" class="banner" hidden>
+        Device names are hidden. <button id="open-setup" class="link">Run setup</button>
+      </div>
+      <ul id="devices"></ul>
+      <p id="devices-empty" class="muted" hidden>No output devices found.</p>
+      <div class="row"><button id="refresh">Refresh list</button></div>
+    </section>
+
+    <section>
+      <h2>Saved sites</h2>
+      <p class="muted">Sites set to “Remember for this site” send their audio here automatically on every visit.</p>
+      <table>
+        <thead><tr><th>Site</th><th>Device</th><th></th></tr></thead>
+        <tbody id="rules"></tbody>
+      </table>
+      <p id="rules-empty" class="muted" hidden>No saved sites yet. Open a site, click the extension icon and pick a device.</p>
+    </section>
+
+    <section>
+      <h2>Keyboard shortcuts</h2>
+      <p>Alt+Shift+R captures the current tab (press again to stop). Alt+Shift+D sends the tab to the next device.</p>
+      <div class="row"><button id="shortcuts">Change shortcuts</button></div>
+    </section>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

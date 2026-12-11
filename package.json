@@ -1,0 +1,15 @@
+{
+  "name": "open-audio-router",
+  "version": "0.1.0",
+  "description": "Free, open-source Chrome extension that sends any tab's audio to any output device.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "smoke": "python3 test/smoke.py",
+    "icons": "python3 scripts/make_icons.py",
+    "package": "python3 scripts/package.py"
+  },
+  "engines": { "node": ">=20" }
+}

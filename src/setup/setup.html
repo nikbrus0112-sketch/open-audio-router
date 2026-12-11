@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Open Audio Router · Setup</title>
+    <link rel="stylesheet" href="../ui.css" />
+    <style>
+      body { max-width: 560px; margin: 0 auto; padding: 32px 24px; display: grid; gap: 16px; }
+      h1 { font-size: 20px; }
+      ol { padding-left: 20px; }
+      #result:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>One-time setup</h1>
+    <p>
+      Chrome hides the names of your speakers and headsets from extensions until they’ve been allowed to use the
+      microphone once. Open Audio Router asks for this one time, closes the microphone immediately, and never records
+      anything. After that you’ll see real device names in the menu.
+    </p>
+    <ol>
+      <li>Click <strong>Show my devices</strong>.</li>
+      <li>Choose <strong>Allow</strong> in Chrome’s prompt.</li>
+    </ol>
+    <div><button id="grant">Show my devices</button></div>
+    <div id="result" class="status" role="status"></div>
+    <ul id="devices"></ul>
+    <script type="module" src="setup.js"></script>
+  </body>
+</html>

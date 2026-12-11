@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Open Audio Router</title>
+    <link rel="stylesheet" href="../ui.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Open Audio Router</h1>
+      <p id="host" class="muted">…</p>
+    </header>
+
+    <div id="setup-banner" class="banner" hidden>
+      Device names are hidden until you allow it once.
+      <button id="open-setup" class="link">Set up</button>
+    </div>
+
+    <section id="routing">
+      <label for="device">Output device</label>
+      <select id="device"></select>
+
+      <fieldset id="mode">
+        <legend>How</legend>
+        <label class="radio">
+          <input type="radio" name="mode" value="site" checked />
+          <span><strong>Remember for this site</strong><br /><small class="muted">Applies on every visit. Needs mic permission on the site.</small></span>
+        </label>
+        <label class="radio">
+          <input type="radio" name="mode" value="capture" />
+          <span><strong>Capture this tab</strong><br /><small class="muted">Works on any site. Lasts until the tab closes.</small></span>
+        </label>
+      </fieldset>
+
+      <div id="volume-row">
+        <label for="volume">Volume <output id="volume-out">100%</output></label>
+        <input id="volume" type="range" min="0" max="300" step="5" value="100" />
+        <small class="muted" id="volume-hint">Changing volume switches this tab to capture.</small>
+      </div>
+
+      <div id="status" class="status" role="status"></div>
+      <div class="row">
+        <button id="allow-site" hidden>Allow on this site</button>
+        <button id="stop-capture" hidden>Stop capture</button>
+      </div>
+    </section>
+
+    <section id="captured-section" hidden>
+      <h2>Captured tabs</h2>
+      <ul id="captured"></ul>
+    </section>
+
+    <footer>
+      <button id="open-options" class="link">Settings &amp; saved sites</button>
+      <span class="muted">Alt+Shift+R capture · Alt+Shift+D next device</span>
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

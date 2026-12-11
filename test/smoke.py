@@ -1,0 +1,126 @@
+"""Headless Chrome smoke test: loads the unpacked extension and checks that
+  1. the service worker starts and the popup/options/setup pages load with no errors,
+  2. page-hook runs in the page's MAIN world (AudioContext patched),
+  3. a saved site rule flows storage -> bridge -> page-hook -> background status.
+Real audio output can't be checked headless; see plan stage 3/4 human checks.
+
+Usage: python3 test/smoke.py   (needs Chrome/Chromium that honours --load-extension)
+Env: CHROME=/path/to/chrome to override the browser.
+"""
+import json, os, shutil, sys, tempfile, threading, time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "test" / "fixtures"
+CHROME = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+
+failures = []
+def check(name, cond, detail=""):
+    print(("PASS " if cond else "FAIL ") + name + (f" — {detail}" if detail else ""))
+    if not cond:
+        failures.append(name)
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(FIXTURES)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{server.server_address[1]}"
+
+profile = tempfile.mkdtemp(prefix="oar-smoke-")
+with sync_playwright() as p:
+    ctx = p.chromium.launch_persistent_context(
+        profile,
+        executable_path=CHROME,
+        headless=False,
+        args=[
+            "--headless=new",
+            f"--disable-extensions-except={ROOT}",
+            f"--load-extension={ROOT}",
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            "--autoplay-policy=no-user-gesture-required",
+        ],
+    )
+    errors = []
+    def watch(page, name):
+        page.on("pageerror", lambda e: errors.append(f"{name}: {e}"))
+        page.on("console", lambda m: m.type == "error" and errors.append(f"{name}: {m.text}"))
+
+    sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
+    ext_id = sw.url.split("/")[2]
+    check("service worker started", sw.url.endswith("/src/background.js"), sw.url)
+
+    for name, path in [("popup", "src/popup/popup.html"), ("options", "src/options/options.html"), ("setup", "src/setup/setup.html")]:
+        pg = ctx.new_page(); watch(pg, name)
+        pg.goto(f"chrome-extension://{ext_id}/{path}")
+        pg.wait_for_load_state("load"); time.sleep(0.8)
+        check(f"{name} page renders", pg.locator("h1").count() > 0)
+        if name == "popup":
+            check("popup marks chrome-extension page as unroutable", "can’t be routed" in pg.locator("#host").inner_text())
+        if name == "setup":
+            pg.click("#grant"); time.sleep(1.0)
+            check("setup grant flow completes", pg.locator("#result").inner_text() != "", pg.locator("#result").inner_text())
+        pg.close()
+
+    # Saved rule for the fixture host, pointing at a device that doesn't exist
+    sw.evaluate("""() => chrome.storage.local.set({ siteRules: { '127.0.0.1': { label: 'No Such Device 9000', updatedAt: 1 } } })""")
+    page = ctx.new_page(); watch(page, "fixture")
+    page.goto(f"{base}/page.html"); page.wait_for_load_state("load")
+    check("page-hook ran in MAIN world", page.evaluate("window.__oarHooked === true"))
+    check("AudioContext patched (instanceof preserved)",
+          page.evaluate("window.fixture.ctx instanceof AudioContext && AudioContext.name === 'AudioContext' && AudioContext.toString().includes('class')"))
+
+    status = None
+    for _ in range(40):
+        st = sw.evaluate("() => chrome.storage.session.get('siteStatus').then(r => r.siteStatus || {})")
+        if st:
+            status = next(iter(st.values()))
+            break
+        time.sleep(0.25)
+    check("bridge -> page-hook -> background status round trip",
+          status is not None and status.get("host") == "127.0.0.1" and status.get("status") in ("not-found", "needs-permission"),
+          json.dumps(status))
+
+    # Removing the rule resets the page to the default output
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+    time.sleep(1.0)
+    st = sw.evaluate("() => chrome.storage.session.get('siteStatus').then(r => r.siteStatus || {})")
+    check("forgetting the rule resets page to default", any(v.get("status") == "default" for v in st.values()), json.dumps(st))
+
+    # Real routing to one of Chrome's fake output devices (mic auto-granted by flag)
+    devices = sw.evaluate("() => chrome.storage.local.get('devices').then(r => r.devices || [])")
+    if devices:
+        target = devices[-1]["label"]
+        sw.evaluate("(l) => chrome.storage.local.set({ siteRules: { '127.0.0.1': { label: l, updatedAt: 2 } } })", target)
+        page.evaluate("navigator.mediaDevices.getUserMedia({audio:true}).then(s => s.getTracks().forEach(t => t.stop()))")
+        tab_id = sw.evaluate("() => chrome.tabs.query({}).then(ts => ts.find(t => t.url.includes('/page.html')).id)")
+        r = sw.evaluate("(id) => chrome.tabs.sendMessage(id, { target: 'content', type: 'apply' }, { frameId: 0 })", tab_id)
+        sinks = page.evaluate("[document.getElementById('a').sinkId, window.fixture.ctx.sinkId]")
+        check(f"site mode routes <audio> and AudioContext to '{target}'",
+              r.get("status") == "ok" and all(isinstance(x, str) and x not in ("", "default") for x in sinks),
+              f"status={r.get('status')} sinks={sinks}")
+        badge = sw.evaluate("(id) => chrome.action.getBadgeText({ tabId: id })", tab_id)
+        check("badge shows ON for a routed site", badge == "ON", repr(badge))
+        sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+    else:
+        check("fake output devices available", False, "setup cached no devices")
+
+    # Offscreen engine can be created and answers
+    res = sw.evaluate("""async () => {
+        await chrome.offscreen.createDocument({ url: 'src/offscreen/offscreen.html', reasons: ['USER_MEDIA'], justification: 'smoke' });
+        return chrome.runtime.sendMessage({ target: 'offscreen', type: 'list' });
+    }""")
+    check("offscreen engine responds", bool(res and res.get("ok")) and res.get("sessions") == [], json.dumps(res))
+
+    real_errors = [e for e in errors if "favicon" not in e]
+    check("no console/page errors", not real_errors, "; ".join(real_errors[:5]))
+    ctx.close()
+
+server.shutdown()
+shutil.rmtree(profile, ignore_errors=True)
+print(f"\n{'ALL PASS' if not failures else f'{len(failures)} FAILED'}")
+sys.exit(1 if failures else 0)
