@@ -119,6 +119,48 @@ with sync_playwright() as p:
     else:
         check("fake output devices available", False, "setup cached no devices")
 
+    # Settings (stage 11.2): search, inline device change, forget + undo
+    sw.evaluate("""() => chrome.storage.local.set({ siteRules: {
+        'a.example': { label: 'Fake Audio Output 1', updatedAt: 1 },
+        'b.example': { label: 'Fake Audio Output 2', updatedAt: 1 },
+        'music.example': { label: 'Fake Audio Output 1', updatedAt: 1 } } })""")
+    ss = ctx.new_page(); watch(ss, "settings-sites")
+    ss.goto(f"chrome-extension://{ext_id}/src/options/options.html#sites")
+    ss.wait_for_function("document.querySelectorAll('#rules > li').length === 3", timeout=5000)
+    visible_rows = lambda: ss.evaluate("[...document.querySelectorAll('#rules > li')].filter(li => li.offsetParent).map(li => li.dataset.host)")
+    ss.fill("#site-search", "mus")
+    found = visible_rows()
+    ss.fill("#site-search", "zzz")
+    none_kind = ss.evaluate("(() => { const e = document.getElementById('rules-empty'); return e.hidden ? null : e.dataset.kind; })()")
+    ss.fill("#site-search", "mus")
+    check("settings sites: search", found == ["music.example"] and none_kind == "no-matches", f"'mus' -> {found}, 'zzz' -> {none_kind}")
+    ss.select_option('#rules > li[data-host="music.example"] select', "Fake Audio Output 2")
+    rules = None
+    for _ in range(20):
+        rules = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => r.siteRules || {})")
+        if rules.get("music.example", {}).get("label") == "Fake Audio Output 2": break
+        time.sleep(0.25)
+    check("settings sites: inline device change", rules.get("music.example", {}).get("label") == "Fake Audio Output 2", json.dumps(rules.get("music.example")))
+    ss.fill("#site-search", "")
+    ss.click('#rules button[data-host="a.example"]')
+    after_forget = None
+    for _ in range(20):
+        after_forget = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => Object.keys(r.siteRules || {}).sort())")
+        if len(after_forget) == 2: break
+        time.sleep(0.25)
+    toast = ss.locator(".toast").inner_text() if ss.locator(".toast").is_visible() else None
+    ss.click("#undo")
+    restored = None
+    for _ in range(20):
+        restored = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => r.siteRules || {})")
+        if len(restored) == 3: break
+        time.sleep(0.25)
+    check("settings sites: forget + undo",
+          after_forget == ["b.example", "music.example"] and toast and "a.example" in toast and len(restored) == 3 and restored.get("a.example", {}).get("label") == "Fake Audio Output 1",
+          f"after forget={after_forget} toast={toast!r} after undo={sorted(restored)} a.example={json.dumps(restored.get('a.example'))}")
+    ss.close()
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+
     # Popup mixer (stage 10.2) pointed at a fixture tab via ?tab=
     fx = ctx.new_page(); watch(fx, "popup-fixture"); fx.goto(f"{base}/page.html?popup")
     fx.evaluate("navigator.mediaDevices.getUserMedia({audio:true}).then(s => s.getTracks().forEach(t => t.stop()))")
