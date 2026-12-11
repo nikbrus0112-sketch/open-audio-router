@@ -173,3 +173,25 @@ test('ignores messages that are not addressed to it', async () => {
   await p.settle();
   assert.deepEqual(el.calls, []);
 });
+
+test('after reset to default the page is left alone; overlapping choices end on the latest', async () => {
+  const p = makePage();
+  p.send({ type: 'setSink', label: 'Speakers' });
+  await p.settle();
+  p.send({ type: 'setSink', label: '' });
+  await p.settle();
+  const later = new p.window.HTMLMediaElement();
+  later.sinkId = 'site-own-picker';
+  await later.play();
+  assert.deepEqual(later.calls, [], 'a site-chosen sink is not forced back to default');
+
+  const q = makePage();
+  const el = new q.window.HTMLMediaElement();
+  q.domMedia.push(el);
+  q.send({ type: 'setSink', label: 'Speakers', reqId: 'a' });
+  q.send({ type: 'setSink', label: 'AirPods Pro', reqId: 'b' });
+  await q.settle();
+  assert.deepEqual(el.calls, ['site-hash-airpods']);
+  const byReq = Object.fromEntries(q.statuses().map((s) => [s.reqId, s.status]));
+  assert.deepEqual(byReq, { a: 'superseded', b: 'ok' });
+});

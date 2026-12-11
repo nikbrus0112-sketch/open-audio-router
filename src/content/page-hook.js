@@ -44,7 +44,9 @@
   function applyEl(el) {
     if (state.sinkId === null || typeof el.setSinkId !== 'function') return;
     if (el.sinkId === state.sinkId) return;
-    el.setSinkId(state.sinkId).catch((e) => post({ type: 'status', status: 'error', detail: String(e && e.name) }));
+    el.setSinkId(state.sinkId).catch((e) => {
+      if (el.sinkId !== state.sinkId) post({ type: 'status', status: 'error', label: state.label, detail: String(e && e.name) });
+    });
   }
 
   function applyCtx(ctx) {
@@ -120,13 +122,20 @@
     return { status: 'ok', sinkId: dev.deviceId };
   }
 
+  let seq = 0;
   async function setSink(label, reqId) {
+    const my = ++seq;
     state.label = label || '';
     try {
       const r = await resolve(state.label);
+      // A newer choice arrived while this one resolved: answer the request, change nothing.
+      if (my !== seq) return post({ type: 'status', status: 'superseded', label: state.label, reqId });
       if (r.status === 'ok' || r.status === 'default') {
         state.sinkId = r.sinkId;
         applyAll();
+        // Back to default: reset once, then stop touching the page so sites
+        // with their own speaker picker (Meet, Discord) keep working.
+        if (r.status === 'default') state.sinkId = null;
       }
       post({ type: 'status', status: r.status, label: state.label, reqId, detail: r.detail });
     } catch (e) {

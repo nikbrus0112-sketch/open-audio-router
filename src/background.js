@@ -20,9 +20,18 @@ async function getForced() {
   const { forced } = await chrome.storage.session.get('forced');
   return forced || {};
 }
-async function saveForced(forced) {
-  await chrome.storage.session.set({ forced });
+// Every read-modify-write of a stored object goes through one queue, so
+// concurrent updates (two tabs reporting at once, tab close mid-write) can't drop entries.
+let writeQueue = Promise.resolve();
+function mutate(area, key, fn) {
+  const run = writeQueue.then(async () => {
+    const obj = (await chrome.storage[area].get(key))[key] || {};
+    await chrome.storage[area].set({ [key]: fn(obj) || obj }); // fn may edit in place or return a new object
+  });
+  writeQueue = run.catch(() => {});
+  return run;
 }
+const mutateForced = (fn) => mutate('session', 'forced', fn);
 async function getSiteStatus() {
   const { siteStatus } = await chrome.storage.session.get('siteStatus');
   return siteStatus || {};
@@ -31,6 +40,7 @@ async function getSiteStatus() {
 // ---------- offscreen ----------
 let creating = null;
 async function ensureOffscreen() {
+  if (creating) return creating;
   const contexts = await chrome.runtime.getContexts({
     contextTypes: ['OFFSCREEN_DOCUMENT'],
     documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)],
@@ -70,18 +80,16 @@ async function startForce(tabId, label, percent = DEFAULT_PERCENT) {
   } catch (_) {}
   const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
   await offscreen('start', { tabId, streamId, label, percent: clampPercent(percent) });
-  const forced = await getForced();
-  forced[tabId] = { label: label || '', percent: clampPercent(percent) };
-  await saveForced(forced);
+  await mutateForced((f) => {
+    f[tabId] = { label: label || '', percent: clampPercent(percent) };
+  });
   await updateBadge(tabId);
 }
 
 async function stopForce(tabId) {
-  const forced = await getForced();
-  if (forced[tabId]) {
-    delete forced[tabId];
-    await saveForced(forced);
-  }
+  await mutateForced((f) => {
+    delete f[tabId];
+  });
   try {
     const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
     if (contexts.length) await offscreen('stop', { tabId });
@@ -91,9 +99,9 @@ async function stopForce(tabId) {
 
 async function setForceDevice(tabId, label) {
   await offscreen('setDevice', { tabId, label });
-  const forced = await getForced();
-  if (forced[tabId]) forced[tabId].label = label || '';
-  await saveForced(forced);
+  await mutateForced((f) => {
+    if (f[tabId]) f[tabId].label = label || '';
+  });
 }
 
 async function setVolume(tabId, percent) {
@@ -107,8 +115,9 @@ async function setVolume(tabId, percent) {
     return;
   }
   await offscreen('setVolume', { tabId, percent: p });
-  forced[tabId].percent = p;
-  await saveForced(forced);
+  await mutateForced((f) => {
+    if (f[tabId]) f[tabId].percent = p;
+  });
 }
 
 // ---------- site mode ----------
@@ -116,7 +125,7 @@ async function setSiteDevice(tabId, label) {
   const tab = await chrome.tabs.get(tabId);
   const host = hostFromUrl(tab.url);
   if (!host) throw Object.assign(new Error('This page can’t be routed'), { code: 'unroutable' });
-  await chrome.storage.local.set({ siteRules: setRule(await getRules(), host, label) });
+  await mutate('local', 'siteRules', (r) => setRule(r, host, label));
   return applyInTab(tabId);
 }
 
@@ -137,11 +146,20 @@ async function requestSitePermission(tabId) {
   }
 }
 
+// A tab's status only counts while it is still on the site that reported it
+// (sites without a rule never report, so a stale status would otherwise linger).
+async function currentStatus(tabId, tab) {
+  const status = (await getSiteStatus())[tabId];
+  if (!status) return null;
+  tab = tab || (await chrome.tabs.get(tabId));
+  return status.host === hostFromUrl(tab.url) ? status : null;
+}
+
 // ---------- badge ----------
 async function updateBadge(tabId) {
   try {
     const forced = await getForced();
-    const status = (await getSiteStatus())[tabId];
+    const status = await currentStatus(tabId);
     let text = '';
     let color = '#1a7f37';
     if (forced[tabId]) text = 'CAP';
@@ -169,7 +187,7 @@ async function getTabState(tabId) {
   const host = hostFromUrl(tab.url);
   const rules = await getRules();
   const forced = await getForced();
-  const status = (await getSiteStatus())[tabId] || null;
+  const status = await currentStatus(tabId, tab);
   const forcedTabs = [];
   for (const [id, f] of Object.entries(forced)) {
     try {
@@ -197,7 +215,7 @@ const handlers = {
   setForceDevice: (m) => setForceDevice(m.tabId, m.label),
   setVolume: (m) => setVolume(m.tabId, m.percent),
   deleteRule: async (m) => {
-    await chrome.storage.local.set({ siteRules: setRule(await getRules(), m.host, '') });
+    await mutate('local', 'siteRules', (r) => setRule(r, m.host, ''));
   },
 };
 
@@ -206,11 +224,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'siteStatus' && sender.tab) {
     const tabId = sender.tab.id;
-    getSiteStatus().then(async (all) => {
+    mutate('session', 'siteStatus', (all) => {
       all[tabId] = { status: msg.status, label: msg.label, host: msg.host, at: Date.now() };
-      await chrome.storage.session.set({ siteStatus: all });
-      await updateBadge(tabId);
-    });
+    }).then(() => updateBadge(tabId));
     return;
   }
   if (msg.type === 'cacheDevices' && Array.isArray(msg.devices)) {
@@ -266,11 +282,9 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const forced = await getForced();
   if (forced[tabId]) await stopForce(tabId);
-  const all = await getSiteStatus();
-  if (all[tabId]) {
+  await mutate('session', 'siteStatus', (all) => {
     delete all[tabId];
-    await chrome.storage.session.set({ siteStatus: all });
-  }
+  });
 });
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -281,4 +295,4 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 
 // After a browser restart the offscreen engine is gone, so stale capture
 // entries are dropped (Chrome requires a fresh click/shortcut to capture again).
-chrome.runtime.onStartup.addListener(() => saveForced({}));
+chrome.runtime.onStartup.addListener(() => chrome.storage.session.set({ forced: {} }));

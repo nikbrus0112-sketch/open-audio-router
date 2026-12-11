@@ -53,6 +53,7 @@ Hands-on checks that need real speakers are listed in [`HUMAN_CHECKS.md`](HUMAN_
 ## Known limits
 
 - Site mode needs microphone permission on each site you route (a Chrome rule, not ours). If Chrome tightens this, capture mode still works.
+- In site mode, players embedded from another site (for example a YouTube embed) only follow the choice if that embed is also allowed to use the microphone; otherwise they stay on the default device. Capture mode covers them.
 - Capture mode can't run on `chrome://` pages or the Web Store, and needs one click per tab after a restart.
 - Chrome has no API for an extension to change the *system* default device; this only routes browser tabs.
 - Capture mode, volume boost and keyboard shortcuts have not yet been verified on real hardware.

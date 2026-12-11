@@ -38,16 +38,25 @@ async function sinkIdFor(label) {
 
 async function start({ tabId, streamId, label, percent }) {
   await stop({ tabId });
+  // Resolve the device first so the tab never plays on the default output, even briefly.
+  const sinkId = await sinkIdFor(label);
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
     video: false,
   });
-  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  let ctx;
+  try {
+    ctx = new AudioContext({ latencyHint: 'interactive', sinkId });
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw e;
+  }
   const source = ctx.createMediaStreamSource(stream);
   const gain = ctx.createGain();
   gain.gain.value = percentToGain(percent);
   source.connect(gain).connect(ctx.destination);
   const session = { stream, ctx, gain, label: label || '', percent };
+  if (sessions.has(tabId)) await stop({ tabId }); // an overlapping start got here first
   sessions.set(tabId, session);
   for (const t of stream.getAudioTracks()) {
     t.addEventListener('ended', () => {
@@ -56,12 +65,6 @@ async function start({ tabId, streamId, label, percent }) {
         chrome.runtime.sendMessage({ type: 'captureEnded', tabId }).catch(() => {});
       }
     });
-  }
-  try {
-    await ctx.setSinkId(await sinkIdFor(label));
-  } catch (e) {
-    await stop({ tabId });
-    throw e;
   }
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   return { ok: true };

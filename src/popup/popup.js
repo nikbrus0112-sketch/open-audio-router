@@ -48,6 +48,7 @@ const STATUS_TEXT = {
   ],
   'not-found': (label) => [`${displayName(label)} isn’t connected right now.`, 'warn'],
   'reload-needed': () => ['Reload this page once so the extension can reach it.', 'warn'],
+  superseded: () => ['', ''], // a newer choice is already on its way
   error: (_l, detail) => [`Something went wrong${detail ? ` (${detail})` : ''}.`, 'warn'],
 };
 

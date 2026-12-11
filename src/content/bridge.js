@@ -47,7 +47,7 @@
       pending.delete(d.reqId);
       done(d);
     }
-    if (isTop) {
+    if (isTop && d.status !== 'superseded') {
       try {
         chrome.runtime.sendMessage({ type: 'siteStatus', host, status: d.status, label: d.label, detail: d.detail });
       } catch (_) {
