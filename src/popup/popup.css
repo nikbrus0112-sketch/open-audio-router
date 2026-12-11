@@ -1,89 +1,187 @@
+/* Popup (mixer). Builds on src/ui/tokens.css + components.css. */
 body {
-  width: 320px;
-  padding: 12px;
-  display: grid;
-  gap: 12px;
+  width: 360px;
 }
-header p {
-  margin: 2px 0 0;
-  word-break: break-all;
+.popup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 600px;
+  padding: var(--space-3);
 }
-section {
-  display: grid;
-  gap: 8px;
+.popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 0 var(--space-1);
 }
-label {
+.popup-head h1 {
+  font-size: var(--text-sm);
   font-weight: 600;
 }
-fieldset {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  margin: 0;
-  padding: 6px 8px;
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- This tab ---------- */
+.this-tab {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
+  flex: none;
 }
-legend {
-  padding: 0 4px;
-  color: var(--muted);
+.tab-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
-.radio {
+.tab-text {
+  flex: 1;
+}
+.tab-host {
+  font-weight: 600;
+}
+.tab-title {
+  color: var(--secondary);
+}
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.field-label {
+  width: 52px;
+  flex: none;
+  color: var(--secondary);
+}
+.toggle-row {
+  cursor: pointer;
+}
+.toggle-text {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px;
-  font-weight: 400;
-  align-items: start;
+  gap: 1px;
 }
-#volume-row {
+.vol-icon {
+  width: 52px;
+  color: var(--secondary);
+  padding-right: 36px;
+}
+.pct {
+  width: 40px;
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+}
+.vol-hint {
+  margin-top: calc(-1 * var(--space-2));
+  padding-left: 60px;
+}
+.this-tab > .meter {
+  margin-left: 60px;
+}
+.callout {
   display: grid;
-  gap: 2px;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--warning-soft);
 }
-.status:empty {
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.card-foot:has(.status:empty):has(#stop-capture[hidden]) {
   display: none;
 }
 .status {
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-}
-.status.ok {
-  color: var(--ok);
-}
-.status.warn {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  border-color: transparent;
-}
-.row {
-  display: flex;
-  gap: 8px;
-}
-.row:empty {
-  display: none;
-}
-#captured {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
-}
-#captured li {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-#captured li span {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  color: var(--secondary);
 }
-footer {
+.status[data-tone='warning'] {
+  color: var(--warning-text);
+}
+
+/* ---------- Playing now ---------- */
+.playing-now {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-  font-size: 12px;
+  min-height: 0;
+  flex: 0 1 auto;
+}
+.scroll {
+  overflow-y: auto;
+  min-height: 0;
+  border-radius: var(--radius-row);
+}
+.mix-row {
+  display: grid;
+  gap: var(--space-2);
+  align-items: stretch;
+}
+.mix-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 20px;
+}
+.mix-title {
+  flex: 1 1 0;
+}
+.mix-host {
+  flex: 0 0 auto;
+  max-width: 35%;
+}
+.mix-top .icon-btn {
+  width: 22px;
+  height: 22px;
+  margin: -2px -4px -2px 0;
+}
+.mix-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.mix-vol {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 132px;
+  flex: none;
+}
+.mix-switch {
+  flex: none;
+  font-size: var(--text-xs);
+}
+.empty-card {
+  padding: 0;
+}
+.empty-card .empty {
+  padding: var(--space-4) var(--space-3);
+}
+
+/* ---------- footer ---------- */
+.popup-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: 0 var(--space-1);
+  flex: none;
+}
+.shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.shortcut > .muted {
+  margin-left: 3px;
+  font-size: var(--text-xs);
 }

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Popup harness</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../../src/ui/tokens.css" />
+    <link rel="stylesheet" href="../../src/ui/components.css" />
+    <link rel="stylesheet" href="../../src/popup/popup.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { mount } from './harness.js';
+      mount({ view: '../../src/popup/view.js', fixtures: './fixtures/popup-states.js' });
+    </script>
+  </body>
+</html>

@@ -21,9 +21,42 @@ def check(name, cond, detail=""):
     if not cond:
         failures.append(name)
 
+POPUP_STATES = ["empty", "one-remembered", "captured-boosted", "six-tabs", "needs-permission", "device-missing", "unroutable"]
+
+def popup_checks(page, name, check):
+    state = page.evaluate("window.__harness.name")
+    bad = page.evaluate("""() => [...document.querySelectorAll('.tab-text, .mix-title, .mix-host')].filter(e => {
+        const s = getComputedStyle(e);
+        return s.textOverflow !== 'ellipsis' || s.whiteSpace !== 'nowrap' || s.overflowX !== 'hidden';
+    }).map(e => e.className)""")
+    check(f"{name}: titles truncate with an ellipsis", not bad, ", ".join(bad))
+    if state == "six-tabs":
+        dims = page.evaluate("""() => { const s = document.querySelector('.scroll');
+            return { doc: document.documentElement.scrollHeight, sh: s.scrollHeight, ch: s.clientHeight }; }""")
+        check(f"{name}: popup <= 600 px tall with a scrolling list", dims["doc"] <= 600 and dims["sh"] > dims["ch"], str(dims))
+    if state == "unroutable":
+        live = page.evaluate("""() => [...document.querySelectorAll('.this-tab select, .this-tab input, .this-tab button')]
+            .filter(e => !e.disabled).map(e => e.id || e.className)""")
+        check(f"{name}: every control in This tab disabled", not live, ", ".join(live))
+    if state in ("captured-boosted", "six-tabs"):
+        sel = "#volume" if state == "captured-boosted" else '.mix-row[data-tab-id="2"] .slider'
+        res = page.evaluate("""(sel) => {
+            const el = document.querySelector(sel); el.focus();
+            const h = window.__harness, next = structuredClone(h.state);
+            const id = Number(el.closest('[data-tab-id]')?.dataset.tabId || next.rows[0].tabId);
+            next.rows.find(r => r.tabId === id).percent = 120;
+            next.rows.reverse(); next.rows.sort((a, b) => b.isActive - a.isActive); // reorder the others too
+            h.render(next);
+            const now = document.querySelector(sel);
+            const ok = document.activeElement === el && now === el && el.value === '120';
+            h.render(window.__harness.state = structuredClone(h.state)); return { ok, value: el.value, same: now === el };
+        }""", sel)
+        check(f"{name}: re-render keeps focus and the slider element", res["ok"], str(res))
+
 # (file prefix, url path, widths, viewport height, extra check or None)
 TARGETS = [
     ("gallery", "test/ui/gallery.html", [360, 900], 800, None),
+    *[(f"popup-{s}", f"test/ui/popup.html?state={s}", [360], 100, popup_checks) for s in POPUP_STATES],
 ]
 
 LAYOUT_JS = """() => {
@@ -46,8 +79,9 @@ LAYOUT_JS = """() => {
   for (const el of document.body.querySelectorAll('*')) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
-    if (r.right > W + 0.5 || r.left < -0.5) { bad.push(`${who(el)} outside viewport (${Math.round(r.left)}..${Math.round(r.right)} of ${W})`); continue; }
     const c = clipper(el);
+    if (c && getComputedStyle(c).textOverflow === 'ellipsis') continue; // inside an ellipsis box: truncation is intended (the box itself is checked)
+    if (r.right > W + 0.5 || r.left < -0.5) { bad.push(`${who(el)} outside viewport (${Math.round(r.left)}..${Math.round(r.right)} of ${W})`); continue; }
     if (!c) continue;
     const cr = c.getBoundingClientRect();
     if (r.right > cr.right + 0.5 || r.left < cr.left - 0.5) bad.push(`${who(el)} clipped by ${who(c)} (${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(cr.left)}..${Math.round(cr.right)})`);
