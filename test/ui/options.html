@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Settings harness</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../../src/ui/tokens.css" />
+    <link rel="stylesheet" href="../../src/ui/components.css" />
+    <link rel="stylesheet" href="../../src/options/options.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { mount } from './harness.js';
+      mount({ view: '../../src/options/view.js', fixtures: './fixtures/options-states.js' });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,121 @@
+/* Settings (System Settings style). Builds on src/ui/tokens.css + components.css. */
+.settings {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.sidebar {
+  padding: var(--space-5) var(--space-2);
+  border-right: 0.5px solid var(--separator);
+  background: var(--hover);
+}
+.app-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  padding: 0 var(--space-2) var(--space-3);
+}
+.nav {
+  display: grid;
+  gap: 2px;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.nav-item:hover {
+  background: var(--hover);
+}
+.nav-item[aria-current='page'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--on-accent);
+  background: var(--secondary);
+  flex: none;
+}
+.nav-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+.nav-icon[data-tone='accent'] {
+  background: var(--accent);
+}
+.nav-icon[data-tone='ok'] {
+  background: var(--ok);
+}
+.nav-item[aria-current='page'] .nav-icon {
+  box-shadow: 0 0 0 1px var(--on-accent);
+}
+
+.content {
+  padding: var(--space-6) var(--space-6) 72px;
+  min-width: 0;
+}
+.pane {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin: 0 auto;
+}
+.pane-head {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.pane-head h2 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.pane .row > .icon {
+  color: var(--secondary);
+}
+.test-btn {
+  min-width: 76px;
+  justify-content: center;
+}
+.test-btn[data-state='playing'] {
+  color: var(--accent-text);
+}
+.site-select {
+  width: 220px;
+  flex: none;
+}
+.keys {
+  display: inline-flex;
+  gap: 3px;
+  flex: none;
+}
+.pane-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.privacy {
+  display: grid;
+  gap: var(--space-2);
+}
+#repo {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+#repo:hover {
+  text-decoration: underline;
+}
+.section-title {
+  margin-top: var(--space-2);
+}
+.content > .toast {
+  left: calc(50% + 100px); /* centre over the content column, not the window */
+}

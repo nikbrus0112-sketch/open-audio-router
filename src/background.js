@@ -282,6 +282,11 @@ const handlers = {
   stopForce: (m) => serial(m.tabId, () => stopForce(m.tabId)),
   setForceDevice: (m) => serial(m.tabId, () => setForceDevice(m.tabId, m.label)),
   setVolume: (m) => serial(m.tabId, () => setVolume(m.tabId, m.percent)),
+  // Save a site's device without needing a tab (settings page inline edit and undo).
+  setRule: async (m) => {
+    if (typeof m.host !== 'string' || typeof m.label !== 'string') throw new Error('host and label must be strings');
+    await mutate('local', 'siteRules', (r) => setRule(r, m.host, m.label));
+  },
   deleteRule: async (m) => {
     await mutate('local', 'siteRules', (r) => setRule(r, m.host, ''));
   },

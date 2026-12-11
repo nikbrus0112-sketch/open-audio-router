@@ -175,13 +175,39 @@ with sync_playwright() as p:
     sw.evaluate("() => Promise.all([chrome.storage.session.set({ forced: {} }), chrome.storage.local.set({ siteRules: {} })])")
     pop.close(); fx.close()
 
+    # Settings (stage 11.1): devices pane with test tones, hash routing
+    st = ctx.new_page(); watch(st, "settings")
+    st.goto(f"chrome-extension://{ext_id}/src/options/options.html#devices")
+    st.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=5000)
+    names = st.locator("#devices .row-main").all_inner_texts()
+    st.evaluate("""() => { window.__states = []; const t0 = performance.now();
+        const btn = [...document.querySelectorAll('#devices .row')].find(r => r.textContent.includes('Fake Audio Output 2')).querySelector('.test-btn');
+        new MutationObserver(() => window.__states.push([Math.round(performance.now() - t0), btn.dataset.state])).observe(btn, { attributes: true, attributeFilter: ['data-state'] });
+        window.__t0 = t0; }""")
+    st.locator("#devices .row", has_text="Fake Audio Output 2").locator(".test-btn").click()
+    time.sleep(2.0)
+    states = st.evaluate("window.__states")
+    seq = [x[1] for x in states]
+    idle_at = next((t for t, v in states if v == "idle"), None)
+    st_errs = [e for e in errors if e.startswith("settings:")]
+    check("settings devices: list + test tone",
+          "Fake Audio Output 1" in names and "Fake Audio Output 2" in names and seq[:1] == ["playing"] and "idle" in seq and idle_at is not None and idle_at < 2000 and not st_errs,
+          f"devices={names} states={states} errors={st_errs[:2]}")
+    st.evaluate("location.hash = '#about'")
+    st.wait_for_timeout(200)
+    about = st.evaluate("[...document.querySelectorAll('.pane')].filter(p => !p.hidden).map(p => p.id)")
+    st.go_back(); st.wait_for_timeout(200)
+    back = st.evaluate("[...document.querySelectorAll('.pane')].filter(p => !p.hidden).map(p => p.id)")
+    check("settings routing", about == ["pane-about"] and back == ["pane-devices"], f"#about -> {about}, back -> {back}")
+    st.close()
+
     # Settings page lists saved sites and "Forget" removes one
     sw.evaluate("""() => chrome.storage.local.set({ siteRules: {
         'a.example': { label: 'Fake Audio Output 1', updatedAt: 3 },
         'b.example': { label: 'Fake Audio Output 2', updatedAt: 3 } } })""")
     opt = ctx.new_page(); watch(opt, "options-forget")
-    opt.goto(f"chrome-extension://{ext_id}/src/options/options.html")
-    rows = opt.locator("#rules tr")
+    opt.goto(f"chrome-extension://{ext_id}/src/options/options.html#sites")
+    rows = opt.locator("#rules > li")
     rows.nth(1).wait_for(timeout=5000)
     before = rows.count()
     opt.locator("#rules button", has_text="Forget").first.click()

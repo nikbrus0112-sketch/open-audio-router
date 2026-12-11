@@ -100,10 +100,22 @@ def popup_checks(page, name, check):
         }""")
         check(f"{name}: rows fade in and out, order kept", all([res["leaving"], res["gone"], res["entering"], res["settled"]]) and res["order"] == "2,3,4,5,6", str(res))
 
+OPTIONS_PANES = ["devices", "sites", "shortcuts", "about"]
+
+def options_checks(page, name, check):
+    pane = page.evaluate("window.__harness.name")
+    visible = page.evaluate("[...document.querySelectorAll('.pane')].filter(p => !p.hidden).map(p => p.id)")
+    current = page.evaluate("document.querySelector('.nav-item[aria-current=page]')?.getAttribute('href')")
+    check(f"{name}: only the {pane} pane shows, sidebar marks it", visible == [f"pane-{pane}"] and current == f"#{pane}", f"{visible} {current}")
+    bad = unnamed_controls(page)
+    AGG["names"].append(not bad)
+    check(f"{name}: every control has a name", not bad, ", ".join(bad))
+
 # (file prefix, url path, widths, viewport height, extra check or None)
 TARGETS = [
     ("gallery", "test/ui/gallery.html", [360, 900], 800, None),
     *[(f"popup-{s}", f"test/ui/popup.html?state={s}", [360], 100, popup_checks) for s in POPUP_STATES],
+    *[(f"options-{s}", f"test/ui/options.html?state={s}", [900], 640, options_checks) for s in OPTIONS_PANES],
 ]
 
 LAYOUT_JS = """() => {
