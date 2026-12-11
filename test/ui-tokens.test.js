@@ -24,6 +24,14 @@ function luminance(hex) {
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+// Flatten an rgba() token over an opaque hex background.
+function flatten(colour, bgHex) {
+  const m = colour.match(/rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)/);
+  if (!m) return colour;
+  const bg = [0, 2, 4].map((i) => parseInt(bgHex.replace('#', '').slice(i, i + 2), 16));
+  const a = Number(m[4]);
+  return '#' + [1, 2, 3].map((i, k) => Math.round(Number(m[i]) * a + bg[k] * (1 - a)).toString(16).padStart(2, '0')).join('');
+}
 function contrast(a, b) {
   const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
@@ -48,19 +56,27 @@ test('every colour token has a dark-theme value', () => {
   assert.deepEqual(missing, []);
 });
 
-test('text and secondary text reach 4.5:1 on surface and window in both themes', () => {
+// Text pairs as the components actually draw them (pill text on its tinted pill background).
+const PAIRS = [
+  ['--text', '--surface'], ['--text', '--window'],
+  ['--secondary', '--surface'], ['--secondary', '--window'],
+  ['--accent-text', '--surface'], ['--accent-text', '--window'], // links
+  ['--ok', '--ok-soft'], ['--warning-text', '--warning-soft'], ['--accent-text', '--accent-soft'], ['--pill-text', '--surface-2'], // pills
+  ['--text', '--warning-soft'], // banner
+];
+
+test('text pairs reach 4.5:1 in both themes (tinted backgrounds flattened over surface)', () => {
   for (const [name, theme] of [['light', light], ['dark', dark]]) {
-    for (const fg of ['--text', '--secondary', '--warning-text', '--ok']) {
-      for (const bg of ['--surface', '--window']) {
-        const c = contrast(theme[fg], theme[bg]);
-        assert.ok(c >= 4.5, `${name}: ${fg} ${theme[fg]} on ${bg} ${theme[bg]} = ${c.toFixed(2)}`);
-      }
+    for (const [fg, bg] of PAIRS) {
+      const back = flatten(theme[bg], theme['--surface']);
+      const c = contrast(theme[fg], back);
+      assert.ok(c >= 4.5, `${name}: ${fg} ${theme[fg]} on ${bg} ${back} = ${c.toFixed(2)}`);
     }
   }
 });
 
 test('components.css has no hard-coded colours', () => {
-  assert.deepEqual(componentsCss.match(/#[0-9a-f]{3,6}\b/gi) || [], []);
+  assert.deepEqual(componentsCss.match(/#[0-9a-f]{3,8}\b/gi) || [], []);
   assert.deepEqual(componentsCss.match(/rgba?\(/gi) || [], []);
 });
 

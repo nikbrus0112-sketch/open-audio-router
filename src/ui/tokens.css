@@ -38,8 +38,10 @@
   --separator: rgba(0, 0, 0, 0.08);
   --accent: #0a84ff;
   --accent-soft: rgba(10, 132, 255, 0.14);
+  --accent-text: #0062cc;
+  --pill-text: #636366;
   --on-accent: #ffffff;
-  --ok: #1e7f34;
+  --ok: #1a7530;
   --ok-soft: rgba(52, 199, 89, 0.16);
   --warning: #ff9f0a;
   --warning-text: #9a5b00;
@@ -66,6 +68,8 @@
     --separator: rgba(255, 255, 255, 0.1);
     --accent: #0a84ff;
     --accent-soft: rgba(10, 132, 255, 0.24);
+    --accent-text: #6cb4ff;
+    --pill-text: #aeaeb2;
     --on-accent: #ffffff;
     --ok: #30d158;
     --ok-soft: rgba(48, 209, 88, 0.2);

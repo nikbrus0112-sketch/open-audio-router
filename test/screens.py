@@ -35,10 +35,22 @@ LAYOUT_JS = """() => {
   for (const el of document.querySelectorAll('[data-clip-check]')) {
     if (el.scrollWidth > el.clientWidth + 1) bad.push(`${who(el)} clips: ${el.scrollWidth} > ${el.clientWidth}`);
   }
+  // Nearest ancestor that clips horizontally: content past its edges is hidden, and
+  // doesn't show up in any scrollWidth above it.
+  const clipper = (el) => {
+    for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (getComputedStyle(a).overflowX !== 'visible') return a;
+    }
+    return null;
+  };
   for (const el of document.body.querySelectorAll('*')) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
-    if (r.right > W + 0.5 || r.left < -0.5) bad.push(`${who(el)} outside viewport (${Math.round(r.left)}..${Math.round(r.right)} of ${W})`);
+    if (r.right > W + 0.5 || r.left < -0.5) { bad.push(`${who(el)} outside viewport (${Math.round(r.left)}..${Math.round(r.right)} of ${W})`); continue; }
+    const c = clipper(el);
+    if (!c) continue;
+    const cr = c.getBoundingClientRect();
+    if (r.right > cr.right + 0.5 || r.left < cr.left - 0.5) bad.push(`${who(el)} clipped by ${who(c)} (${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(cr.left)}..${Math.round(cr.right)})`);
   }
   return bad.slice(0, 8);
 }"""
@@ -68,7 +80,16 @@ def main():
                     page.on("console", lambda m: m.type == "error" and errors.append(m.text))
                     page.emulate_media(color_scheme=theme, reduced_motion="reduce")  # still frames for screenshots
                     page.goto(f"{base}/{path}")
-                    page.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=10000)
+                    try:
+                        page.wait_for_function("document.documentElement.dataset.ready", timeout=10000)
+                        ready = page.evaluate("document.documentElement.dataset.ready") == "1"
+                    except Exception as e:
+                        ready = False
+                        errors.append(f"never became ready ({type(e).__name__})")
+                    if not ready:
+                        check(f"{name}: page rendered", False, "; ".join(errors[:3]) or "harness reported an error")
+                        page.close()
+                        continue
                     page.evaluate("document.fonts.ready")
                     bad = page.evaluate(LAYOUT_JS)
                     page.screenshot(path=str(OUT / f"{name}.png"), full_page=True)

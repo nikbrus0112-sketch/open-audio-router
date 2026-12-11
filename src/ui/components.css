@@ -101,7 +101,7 @@ p {
   border: 0;
   padding: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   text-align: left;
 }
@@ -285,12 +285,12 @@ button:disabled,
   font-weight: 600;
   white-space: nowrap;
   background: var(--surface-2);
-  color: var(--secondary);
+  color: var(--pill-text);
   transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .pill[data-tone='accent'] {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .pill[data-tone='ok'] {
   background: var(--ok-soft);

@@ -10,7 +10,16 @@ const stub = new Proxy(function () {}, {
   apply: () => Promise.resolve(undefined),
 });
 
-export async function mount({ view, fixtures, root = document.getElementById('root') }) {
+export async function mount(opts) {
+  try {
+    return await mountInner(opts);
+  } catch (e) {
+    console.error(`harness: ${e && e.stack ? e.stack : e}`);
+    document.documentElement.dataset.ready = 'error'; // screens.py reports this instead of timing out
+  }
+}
+
+async function mountInner({ view, fixtures, root = document.getElementById('root') }) {
   if (!globalThis.chrome || !globalThis.chrome.runtime) globalThis.chrome = stub;
   const [{ render }, { default: states }] = await Promise.all([import(view), import(fixtures)]);
   const name = new URLSearchParams(location.search).get('state') || Object.keys(states)[0];
