@@ -55,7 +55,10 @@ export function statusFor(row) {
 // ---------- shared bits ----------
 function fillSelect(select, devices, label, missing) {
   const opts = [{ value: '', text: displayName('') }, ...devices.map((d) => ({ value: d.label, text: d.label }))];
-  if (label && (missing || !devices.some((d) => d.label === label))) opts.push({ value: label, text: `${label} (not connected)` });
+  if (label && !devices.some((d) => d.label === label)) {
+    // Only claim "not connected" when we actually know the device list.
+    opts.push({ value: label, text: missing || devices.length ? `${label} (not connected)` : label });
+  }
   const sig = JSON.stringify(opts);
   if (select.dataset.sig !== sig) {
     select.replaceChildren(...opts.map((o) => h('option', { value: o.value, text: o.text })));
@@ -120,6 +123,7 @@ function build(root, handlers) {
     setSlider(c.slider, c.pct, Number(c.slider.value));
     call('onVolume', c.row, Number(c.slider.value));
   });
+  c.slider.addEventListener('change', () => call('onVolume', c.row, Number(c.slider.value), true)); // released: send now
   c.volHint = h('p', { class: 'muted small vol-hint', text: 'Moving the slider captures this tab.' });
   c.meter = meter();
   c.allow = h('button', { class: 'btn btn-primary', id: 'allow-site', text: 'Allow on this site', onclick: () => call('onAllow', c.row) });
@@ -164,6 +168,7 @@ function buildRow(ui, tabId) {
     setSlider(r.slider, r.pct, Number(r.slider.value));
     call('onVolume', r.row, Number(r.slider.value));
   });
+  r.slider.addEventListener('change', () => call('onVolume', r.row, Number(r.slider.value), true)); // released: send now
   r.vol = h('span', { class: 'mix-vol' }, r.slider, r.pct);
   r.switch = h('button', { class: 'btn-plain small mix-switch', text: 'Switch to this tab to boost', onclick: () => call('onSwitchTab', r.row) });
   r.meter = meter();

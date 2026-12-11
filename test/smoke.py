@@ -131,7 +131,16 @@ with sync_playwright() as p:
     except Exception:
         shown = False
     check("popup mixer: shows this tab", shown, pop.locator(".tab-line").inner_text() if pop.locator(".tab-line").count() else "no card")
+    # Record the menu's value every frame: it must not snap back to the old device while the push is in flight
+    pop.evaluate("""() => { window.__vals = []; const t0 = performance.now();
+        const tick = () => { window.__vals.push(document.getElementById('device').value); if (performance.now() - t0 < 900) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick); }""")
     pop.select_option("#device", "Fake Audio Output 2")
+    time.sleep(1.0)
+    vals = pop.evaluate("window.__vals")
+    after = vals[vals.index("Fake Audio Output 2"):] if "Fake Audio Output 2" in vals else []
+    check("popup mixer: device menu doesn't snap back", bool(after) and set(after) == {"Fake Audio Output 2"},
+          f"{len(vals)} frames, values after change: {sorted(set(after))}")
     rule = sink = pill = None
     for _ in range(40):
         rule = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => (r.siteRules || {})['127.0.0.1'] || null)")
@@ -151,6 +160,17 @@ with sync_playwright() as p:
     level = pop.evaluate("parseFloat(getComputedStyle(document.querySelector('.this-tab .meter')).getPropertyValue('--level')) || 0")
     pop_errs = [e for e in errors if e.startswith("popup-mixer:")][pop_errs_before:]
     check("popup mixer: no errors while metering", not pop_errs and level > 0.5, f"meter level={level:.2f}; " + "; ".join(pop_errs[:3]))
+    # Volume on a captured tab answers fast (before the worker's push): the slider must not jump back
+    pop.evaluate("""() => { window.__vals = []; const t0 = performance.now();
+        const tick = () => { window.__vals.push(document.getElementById('volume').value); if (performance.now() - t0 < 900) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick); }""")
+    pop.fill("#volume", "200")
+    time.sleep(1.0)
+    vals = pop.evaluate("window.__vals")
+    after = vals[vals.index("200"):] if "200" in vals else []
+    stored = sw.evaluate("(id) => chrome.storage.session.get('forced').then(r => (r.forced || {})[id] || null)", fx_id)
+    check("popup mixer: volume slider doesn't snap back", bool(after) and set(after) == {"200"} and stored and stored.get("percent") == 200,
+          f"{len(vals)} frames, values after change: {sorted(set(after))}, stored={json.dumps(stored)}")
     sw.evaluate("(id) => chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop', tabId: id })", fx_id)
     sw.evaluate("() => Promise.all([chrome.storage.session.set({ forced: {} }), chrome.storage.local.set({ siteRules: {} })])")
     pop.close(); fx.close()

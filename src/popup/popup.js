@@ -45,52 +45,91 @@ const SITE_MESSAGES = {
   error: 'Something went wrong applying the device.',
 };
 
+let hiddenLocally = false; // this page can't read device names
+
 function draw() {
   state.devices = localDevices && localDevices.length ? localDevices : portDevices;
+  state.labelsHidden = hiddenLocally && !state.devices.length;
   render(root, state, handlers);
 }
 
-async function run(fn) {
-  state.message = null;
+let port = null;
+const askForState = () => port && port.postMessage({ type: 'hello', tabId });
+
+// Controls are updated optimistically (patch the row, then send), so the view never
+// redraws the pre-action state while the worker's push is still on its way. On failure
+// we ask the worker for the real state again.
+async function run(fn, { hint } = {}) {
+  state.message = hint || null;
+  draw();
   try {
     const r = await fn();
-    if (r && SITE_MESSAGES[r.status]) state.message = { text: SITE_MESSAGES[r.status], tone: 'warning' };
+    state.message = r && SITE_MESSAGES[r.status] ? { text: SITE_MESSAGES[r.status], tone: 'warning' } : hint ? state.message : null;
   } catch (e) {
     state.message = { text: explainError(e), tone: 'warning' };
+    syncRemember();
+    askForState();
   }
   draw();
 }
 
+const patch = (tabId, fields) => {
+  const row = state.rows.find((r) => r.tabId === tabId);
+  if (row) Object.assign(row, fields);
+};
+
+// Volume: debounced while dragging, sent at once on release or when the popup closes.
+// While a change is pending, pushes don't move that slider under the user's finger.
 const volTimers = new Map();
+const pendingPercent = new Map();
+function sendVolume(tabId) {
+  clearTimeout(volTimers.get(tabId));
+  volTimers.delete(tabId);
+  if (!pendingPercent.has(tabId)) return;
+  const percent = pendingPercent.get(tabId);
+  run(() => send('setVolume', { tabId, percent })).finally(() => {
+    if (pendingPercent.get(tabId) === percent) pendingPercent.delete(tabId);
+  });
+}
+
 const handlers = {
-  onDevice: (row, label) =>
-    run(() => {
-      if (row.mode === 'captured') return send('setForceDevice', { tabId: row.tabId, label });
-      if (row.isActive && !rememberOn) return send('startForce', { tabId: row.tabId, label, percent: row.percent });
-      return send('setSiteDevice', { tabId: row.tabId, label }); // other tabs can't be captured from here
-    }),
-  onRemember: (row, on) => {
-    rememberOn = on;
-    return run(async () => {
-      if (on) {
-        await send('stopForce', { tabId: row.tabId });
-        return send('setSiteDevice', { tabId: row.tabId, label: row.label });
-      }
-      return send('startForce', { tabId: row.tabId, label: row.label, percent: row.percent });
-    }).then(() => {
-      if (state.message) syncRemember(); // failed: the toggle follows the row's real mode again
+  onDevice: (row, label) => {
+    const { tabId, mode, isActive, percent } = row;
+    patch(tabId, { label, missing: false });
+    return run(() => {
+      if (mode === 'captured') return send('setForceDevice', { tabId, label });
+      if (isActive && !rememberOn) return send('startForce', { tabId, label, percent });
+      return send('setSiteDevice', { tabId, label }); // other tabs can't be captured from here
     });
   },
-  onVolume: (row, percent) => {
+  onRemember: (row, on) => {
+    const { tabId, label, percent } = row;
+    rememberOn = on;
+    patch(tabId, { mode: on ? (label ? 'remembered' : 'default') : 'captured', status: null });
+    return run(async () => {
+      if (on) {
+        await send('stopForce', { tabId });
+        return send('setSiteDevice', { tabId, label });
+      }
+      return send('startForce', { tabId, label, percent });
+    });
+  },
+  onVolume: (row, percent, commit) => {
+    const p = clampPercent(percent);
+    pendingPercent.set(row.tabId, p);
+    patch(row.tabId, { percent: p });
     clearTimeout(volTimers.get(row.tabId));
-    volTimers.set(row.tabId, setTimeout(() => run(() => send('setVolume', { tabId: row.tabId, percent: clampPercent(percent) })), 120));
+    if (commit) sendVolume(row.tabId);
+    else volTimers.set(row.tabId, setTimeout(() => sendVolume(row.tabId), 120));
   },
-  onStop: (row) => run(() => send('stopForce', { tabId: row.tabId })),
-  onAllow: (row) => {
-    state.message = { text: 'Look for Chrome’s permission prompt next to the address bar…', tone: '' };
-    draw();
-    return run(() => send('requestSitePermission', { tabId: row.tabId }));
+  onStop: (row) => {
+    patch(row.tabId, { mode: row.label ? 'remembered' : 'default' });
+    return run(() => send('stopForce', { tabId: row.tabId }));
   },
+  onAllow: (row) =>
+    run(() => send('requestSitePermission', { tabId: row.tabId }), {
+      hint: { text: 'Look for Chrome’s permission prompt next to the address bar…', tone: '' },
+    }),
   onSwitchTab: async (row) => {
     try {
       const tab = await chrome.tabs.update(row.tabId, { active: true });
@@ -108,10 +147,11 @@ function syncRemember() {
 
 // ---------- live state ----------
 function connect() {
-  const port = chrome.runtime.connect({ name: 'mixer' });
+  port = chrome.runtime.connect({ name: 'mixer' });
   port.onMessage.addListener((m) => {
     if (!m || m.type !== 'mixer') return;
     state.rows = m.rows || [];
+    for (const r of state.rows) if (pendingPercent.has(r.tabId)) r.percent = pendingPercent.get(r.tabId);
     portDevices = m.devices || [];
     syncRemember();
     draw();
@@ -133,7 +173,7 @@ async function loadDevices() {
     localDevices = choices;
     chrome.storage.local.set({ devices: choices, devicesUpdatedAt: Date.now() });
   }
-  state.labelsHidden = labelsHidden(outs) && !choices.length && !portDevices.length;
+  hiddenLocally = labelsHidden(outs) && !choices.length;
 }
 
 async function loadShortcuts() {
@@ -186,6 +226,7 @@ function frame(now) {
 
 addEventListener('pagehide', () => {
   closing = true;
+  for (const id of [...pendingPercent.keys()]) sendVolume(id); // don't drop a change made just before closing
   cancelAnimationFrame(rafId);
 });
 
