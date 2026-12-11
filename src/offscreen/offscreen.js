@@ -145,6 +145,7 @@ async function selfTest({ tabId, amplitude = 0.5, percent = 100 }) {
   gain.gain.value = percentToGain(percent);
   osc.connect(amp).connect(gain).connect(ctx.destination);
   osc.start();
+  if (sessions.has(tabId)) await stop({ tabId }); // an overlapping call got here first
   sessions.set(tabId, { stream: null, ctx, gain, analyser: addAnalyser(ctx, gain), label: '', percent });
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   return { ok: true, state: ctx.state };

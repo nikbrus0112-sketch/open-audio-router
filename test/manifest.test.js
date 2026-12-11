@@ -67,3 +67,10 @@ test('offscreen engine only uses chrome.runtime (the only extension API offscree
   const apis = new Set([...src.matchAll(/\bchrome\.([a-zA-Z]+)/g)].map((m) => m[1]));
   assert.deepEqual([...apis], ['runtime'], `offscreen.js uses chrome.${[...apis].filter((a) => a !== 'runtime').join(', chrome.')}`);
 });
+
+test('only the smoke harness can create the test-only offscreen engine (?selftest=1)', () => {
+  for (const f of ['src/background.js', 'src/popup/popup.js', 'src/options/options.js', 'src/content/bridge.js', 'src/content/page-hook.js']) {
+    if (!existsSync(join(ROOT, f))) continue;
+    assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /selftest/i, `${f} mentions selftest`);
+  }
+});

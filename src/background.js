@@ -43,7 +43,7 @@ let creating = null;
 async function ensureOffscreen() {
   if (creating) return creating;
   // An extension has at most one offscreen document, so any one is ours (the smoke
-  // harness creates it with a ?selftest=1 query, which an exact URL match would miss).
+  // harness creates it with a test-only query string, which an exact URL match would miss).
   const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
   if (contexts.length) return;
   if (!creating) {
