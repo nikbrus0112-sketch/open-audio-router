@@ -18,6 +18,9 @@ test('manifest is MV3 with the permissions the engine needs', () => {
   assert.ok(Number(manifest.minimum_chrome_version) >= 116);
   assert.equal(manifest.background.type, 'module');
   assert.ok(Object.keys(manifest.commands).length <= 4, 'Chrome allows at most 4 suggested shortcuts');
+  // README, CHANGELOG and HUMAN_CHECKS promise these keys.
+  assert.equal(manifest.commands['force-route'].suggested_key.default, 'Alt+Shift+R');
+  assert.equal(manifest.commands['cycle-device'].suggested_key.default, 'Alt+Shift+D');
 });
 
 test('every file referenced by the manifest exists', () => {

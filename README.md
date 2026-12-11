@@ -21,7 +21,7 @@ No accounts, no license keys, no paid tier, no analytics. Nothing leaves your br
 | | |
 |---|---|
 | **Remember for this site** | Pick a device for youtube.com once and it's used on every visit, in every tab, after restarts. |
-| **Capture this tab** | Works on any site, including ones that block the method above. Lasts until the tab closes. |
+| **Capture just this tab** | Turn *Remember for this site* off (or press `Alt+Shift+R`). Works on any site, including ones that block the method above. Lasts until the tab closes. |
 | **Volume boost** | 0–300% per captured tab. |
 | **Unlimited tabs** | Route as many tabs to as many devices as you like. |
 | **Hotkeys** | `Alt+Shift+R` capture this tab (again to stop) · `Alt+Shift+D` next device. Change them at `chrome://extensions/shortcuts`. |
@@ -73,6 +73,7 @@ Hands-on checks that need real speakers are listed in [`HUMAN_CHECKS.md`](HUMAN_
 - Site mode needs microphone permission on each site you route (a Chrome rule, not ours). If Chrome tightens this, capture mode still works.
 - In site mode, players embedded from another site (for example a YouTube embed) only follow the choice if that embed is also allowed to use the microphone; otherwise they stay on the default device. Capture mode covers them.
 - Capture mode can't run on `chrome://` pages or the Web Store, and needs one click per tab after a restart.
+- Two devices with exactly the same name are treated as one.
 - Chrome has no API for an extension to change the *system* default device; this only routes browser tabs.
 - Level meters only work for captured tabs (Chrome only lets extensions measure audio they capture).
 - Capture mode, volume boost, keyboard shortcuts, meters and test tones have not yet been verified on real hardware.

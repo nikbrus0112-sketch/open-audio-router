@@ -1,6 +1,6 @@
 # Hands-on checks (about 10 minutes)
 
-> **Status:** checks 1–5 were waived by the owner on 2026-12-11 for v0.1.0, and check 6 for v0.2.0 (not verified by ear, eye or keyboard). They remain the checklist for confirming a release on real hardware.
+> **Status:** checks 1–5 were waived by the owner on 2026-12-11 for v0.1.0; for v0.2.0 all six were waived with the owner review, phase 12.2 (not verified by ear, eye or keyboard). They remain the checklist for confirming a release on real hardware.
 
 Automated tests can't hear your speakers or press real keys, so these checks are yours. Connect at least two outputs first (for example MacBook speakers + headphones/AirPods). Write the answers under each item.
 

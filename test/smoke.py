@@ -271,7 +271,8 @@ with sync_playwright() as p:
     actual = st.evaluate("chrome.commands.getAll().then(cs => Object.fromEntries(cs.filter(c => c.name.indexOf('_') !== 0).map(c => [c.name, (c.shortcut || '').split('+').join('')])))")
     byname = {c["name"]: c["keys"] for c in cmds}
     unset_ok = all(c["keys"] or "Not set" in c["text"] for c in cmds)
-    check("settings shortcuts", set(byname) == {"force-route", "cycle-device"} and byname == actual and unset_ok,
+    check("settings shortcuts", set(byname) == {"force-route", "cycle-device"} and byname == actual and unset_ok
+          and all(not actual[n] or actual[n].endswith(k) for n, k in (("force-route", "R"), ("cycle-device", "D"))),
           f"shown {json.dumps(byname)}, chrome {json.dumps(actual)}")
     st.evaluate("location.hash = '#about'"); st.wait_for_timeout(200)
     version = st.locator("#version").inner_text()
