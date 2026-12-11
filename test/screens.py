@@ -21,9 +21,40 @@ def check(name, cond, detail=""):
     if not cond:
         failures.append(name)
 
+AGG = {"motion": [], "names": []}  # per-render results behind the summary lines
+
+def unnamed_controls(page):
+    """Controls (buttons, sliders, comboboxes, switches) with no accessible name, from Chromium's AX tree."""
+    cdp = page.context.new_cdp_session(page)
+    nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
+    cdp.detach()
+    roles = {"button", "slider", "combobox", "switch", "checkbox", "PopUpButton"}
+    bad = []
+    for n in nodes:
+        role = (n.get("role") or {}).get("value")
+        if n.get("ignored") or role not in roles: continue
+        if not ((n.get("name") or {}).get("value") or "").strip(): bad.append(role)
+    return bad
+
+def motion_checks(page, name, check):
+    """Screens run under reduced motion: transitions must be 0s there and > 0 with motion allowed."""
+    js = """() => [...document.querySelectorAll('.row, .switch')].map(e => getComputedStyle(e).transitionDuration)"""
+    reduced = page.evaluate(js)
+    page.emulate_media(reduced_motion="no-preference")
+    normal = page.evaluate(js)
+    page.emulate_media(reduced_motion="reduce")
+    zero = lambda d: all(float(x.strip().rstrip("s")) == 0 for x in d.split(","))
+    ok = bool(reduced) and all(zero(d) for d in reduced) and all(not zero(d) for d in normal)
+    AGG["motion"].append(ok)
+    check(f"{name}: reduced motion honoured", ok, f"reduce={sorted(set(reduced))} normal={sorted(set(normal))}")
+    bad = unnamed_controls(page)
+    AGG["names"].append(not bad)
+    check(f"{name}: every control has a name", not bad, ", ".join(bad))
+
 POPUP_STATES = ["empty", "one-remembered", "captured-boosted", "six-tabs", "needs-permission", "device-missing", "unroutable"]
 
 def popup_checks(page, name, check):
+    motion_checks(page, name, check)
     state = page.evaluate("window.__harness.name")
     bad = page.evaluate("""() => [...document.querySelectorAll('.tab-text, .mix-title, .mix-host')].filter(e => {
         const s = getComputedStyle(e);
@@ -42,16 +73,32 @@ def popup_checks(page, name, check):
         sel = "#volume" if state == "captured-boosted" else '.mix-row[data-tab-id="2"] .slider'
         res = page.evaluate("""(sel) => {
             const el = document.querySelector(sel); el.focus();
-            const h = window.__harness, next = structuredClone(h.state);
+            const h = window.__harness, orig = structuredClone(h.state), next = structuredClone(h.state);
             const id = Number(el.closest('[data-tab-id]')?.dataset.tabId || next.rows[0].tabId);
             next.rows.find(r => r.tabId === id).percent = 120;
             next.rows.reverse(); next.rows.sort((a, b) => b.isActive - a.isActive); // reorder the others too
             h.render(next);
             const now = document.querySelector(sel);
             const ok = document.activeElement === el && now === el && el.value === '120';
-            h.render(window.__harness.state = structuredClone(h.state)); return { ok, value: el.value, same: now === el };
+            h.render(orig); return { ok, value: el.value, same: now === el };
         }""", sel)
         check(f"{name}: re-render keeps focus and the slider element", res["ok"], str(res))
+    if state == "six-tabs":
+        res = page.evaluate("""async () => {
+            const h = window.__harness, orig = structuredClone(h.state), list = document.querySelector('.mix-list');
+            const next = structuredClone(orig); next.rows = next.rows.filter(r => r.tabId !== 4);
+            h.render(next);
+            const leaving = list.querySelector('[data-tab-id="4"]')?.classList.contains('is-leaving');
+            await new Promise(r => setTimeout(r, 250));
+            const gone = !list.querySelector('[data-tab-id="4"]');
+            h.render(structuredClone(orig));
+            const entering = list.querySelector('[data-tab-id="4"]')?.classList.contains('is-entering');
+            await new Promise(r => setTimeout(r, 120));
+            const settled = !list.querySelector('.is-entering, .is-leaving');
+            const order = [...list.children].map(e => Number(e.dataset.tabId)).join(',');
+            return { leaving, gone, entering, settled, order };
+        }""")
+        check(f"{name}: rows fade in and out, order kept", all([res["leaving"], res["gone"], res["entering"], res["settled"]]) and res["order"] == "2,3,4,5,6", str(res))
 
 # (file prefix, url path, widths, viewport height, extra check or None)
 TARGETS = [
@@ -135,6 +182,10 @@ def main():
                     page.close()
         browser.close()
     server.shutdown()
+    if AGG["motion"]:
+        check("reduced motion honoured", all(AGG["motion"]), f"{len(AGG['motion'])} renders")
+    if AGG["names"]:
+        check("every control has a name", all(AGG["names"]), f"{len(AGG['names'])} renders")
     print(f"{count} screenshots in {OUT.relative_to(ROOT)}/")
     print(f"\n{'SCREENS PASS' if not failures else f'{len(failures)} FAILED'}")
     sys.exit(1 if failures else 0)

@@ -112,7 +112,9 @@ with sync_playwright() as p:
               r.get("status") == "ok" and all(isinstance(x, str) and x not in ("", "default") for x in sinks),
               f"status={r.get('status')} sinks={sinks}")
         badge = sw.evaluate("(id) => chrome.action.getBadgeText({ tabId: id })", tab_id)
+        colour = sw.evaluate("(id) => chrome.action.getBadgeBackgroundColor({ tabId: id })", tab_id)
         check("badge shows ON for a routed site", badge == "ON", repr(badge))
+        check("badge colour matches the Remembered pill (green)", colour[:3] == [0x1a, 0x75, 0x30], repr(colour))
         sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
     else:
         check("fake output devices available", False, "setup cached no devices")

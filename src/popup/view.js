@@ -226,22 +226,28 @@ function updateRow(r, row, state) {
 
 function updateList(ui, rows, state) {
   const seen = new Set();
+  const animate = ui.rendered; // no entry animation on the first paint
   rows.forEach((row, i) => {
     let r = ui.rows.get(row.tabId);
     if (!r) {
       r = buildRow(ui, row.tabId);
       ui.rows.set(row.tabId, r);
+      if (animate) {
+        r.el.classList.add('is-entering');
+        requestAnimationFrame(() => requestAnimationFrame(() => r.el.classList.remove('is-entering')));
+      }
     }
     seen.add(row.tabId);
     updateRow(r, row, state);
     // Only move nodes that are out of place: moving a node would blur a focused control inside it.
-    if (ui.list.children[i] !== r.el) ui.list.insertBefore(r.el, ui.list.children[i] || null);
+    const here = ui.list.querySelectorAll(':scope > .mix-row:not(.is-leaving)')[i];
+    if (here !== r.el) ui.list.insertBefore(r.el, here || null);
   });
   for (const [id, r] of ui.rows) {
-    if (!seen.has(id)) {
-      r.el.remove();
-      ui.rows.delete(id);
-    }
+    if (seen.has(id)) continue;
+    ui.rows.delete(id);
+    r.el.classList.add('is-leaving'); // fades out (instant under reduced motion), then goes
+    setTimeout(() => r.el.remove(), 160);
   }
   ui.list.hidden = rows.length === 0;
   ui.empty.hidden = rows.length > 0;
@@ -268,6 +274,7 @@ export function render(root, state, handlers = {}) {
   updateCard(ui.card, rows.find((r) => r.isActive) || null, state);
   updateList(ui, rows.filter((r) => !r.isActive), state);
   updateFooter(ui, state.shortcuts || DEFAULT_SHORTCUTS);
+  ui.rendered = true;
 }
 
 // Cheap per-frame meter update (the controller calls this at ~20 Hz).

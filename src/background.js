@@ -156,19 +156,26 @@ async function currentStatus(tabId, tab) {
 }
 
 // ---------- badge ----------
+// Badge text and colour follow the popup's pill: CAP = accent (Captured),
+// ON = green (Remembered), ! = warning (Needs permission / Not connected).
+const BADGE = {
+  CAP: { color: '#0a84ff', text: '#ffffff' },
+  ON: { color: '#1a7530', text: '#ffffff' },
+  '!': { color: '#ff9f0a', text: '#000000' },
+};
 async function updateBadge(tabId) {
   try {
     const forced = await getForced();
     const status = await currentStatus(tabId);
     let text = '';
-    let color = '#1a7f37';
     if (forced[tabId]) text = 'CAP';
-    else if (status && (status.status === 'needs-permission' || status.status === 'not-found')) {
-      text = '!';
-      color = '#b35900';
-    } else if (status && status.status === 'ok') text = 'ON';
+    else if (status && (status.status === 'needs-permission' || status.status === 'not-found')) text = '!';
+    else if (status && status.status === 'ok') text = 'ON';
     await chrome.action.setBadgeText({ tabId, text });
-    if (text) await chrome.action.setBadgeBackgroundColor({ tabId, color });
+    if (text) {
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE[text].color });
+      await chrome.action.setBadgeTextColor({ tabId, color: BADGE[text].text });
+    }
   } catch (_) {
     /* tab gone */
   }
