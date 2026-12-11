@@ -1,4 +1,4 @@
-// Popup view: renders the whole mixer from a state object. No chrome.* here;
+// Popup view: renders the whole mixer from a state object. No extension APIs here;
 // popup.js (controller) builds the state and supplies the handlers.
 //
 // state = {

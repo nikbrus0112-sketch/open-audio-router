@@ -43,6 +43,7 @@ with sync_playwright() as p:
             "--use-fake-ui-for-media-stream",
             "--use-fake-device-for-media-stream",
             "--autoplay-policy=no-user-gesture-required",
+            "--mute-audio",  # self-test oscillator and test tones must not reach real speakers
         ],
     )
     errors = []
