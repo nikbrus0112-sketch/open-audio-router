@@ -1,23 +1,22 @@
-import { listChoices, labelsHidden, displayName } from '../lib/devices.js';
-import { clampPercent, DEFAULT_PERCENT } from '../lib/volume.js';
+// Popup controller: subscribes to the service worker's live mixer state, runs
+// the level-meter loop, and turns user actions into background messages.
+// All rendering is in view.js.
+import { render, renderLevels } from './view.js';
+import { listChoices, labelsHidden } from '../lib/devices.js';
+import { clampPercent } from '../lib/volume.js';
+import { toBar, toDbfs, smooth, peakHold } from '../lib/meter.js';
 
-const $ = (id) => document.getElementById(id);
-const els = {
-  host: $('host'),
-  banner: $('setup-banner'),
-  device: $('device'),
-  volume: $('volume'),
-  volumeOut: $('volume-out'),
-  volumeHint: $('volume-hint'),
-  status: $('status'),
-  allow: $('allow-site'),
-  stop: $('stop-capture'),
-  capturedSection: $('captured-section'),
-  captured: $('captured'),
-};
+const root = document.getElementById('root');
+// ?tab=<id> overrides the active-tab lookup. Used only by the smoke tests, which
+// open this page in a normal tab and point it at a fixture tab.
+const TAB_OVERRIDE = Number(new URLSearchParams(location.search).get('tab')) || null;
 
+const state = { rows: [], devices: [], labelsHidden: false, levels: {}, message: null, shortcuts: undefined };
 let tabId = null;
-let state = null;
+let portDevices = [];
+let localDevices = null; // fresher than the worker's cache when the popup can read labels itself
+let rememberOn = true; // toggle position for the active row, between the click and the next push
+let closing = false;
 
 function send(type, payload = {}) {
   return chrome.runtime.sendMessage({ type, ...payload }).then((res) => {
@@ -25,39 +24,6 @@ function send(type, payload = {}) {
     if (!res.ok) throw Object.assign(new Error(res.error), { code: res.code });
     return res.result;
   });
-}
-
-function mode() {
-  return document.querySelector('input[name="mode"]:checked').value;
-}
-function setMode(m) {
-  document.querySelector(`input[name="mode"][value="${m}"]`).checked = true;
-}
-
-function showStatus(text, kind = '') {
-  els.status.textContent = text || '';
-  els.status.className = `status ${kind}`;
-}
-
-const STATUS_TEXT = {
-  ok: (label) => [`Site mode: playing on ${displayName(label)}.`, 'ok'],
-  default: () => ['Site mode: using the system default output.', ''],
-  'needs-permission': () => [
-    'Chrome only lets a site switch speakers after you give it microphone permission. Click “Allow on this site”, then Allow in Chrome’s prompt. This extension never records; you can revoke it in site settings. Or use “Capture this tab”, which needs no permission.',
-    'warn',
-  ],
-  'not-found': (label) => [`${displayName(label)} isn’t connected right now.`, 'warn'],
-  'reload-needed': () => ['Reload this page once so the extension can reach it.', 'warn'],
-  superseded: () => ['', ''], // a newer choice is already on its way
-  error: (_l, detail) => [`Something went wrong${detail ? ` (${detail})` : ''}.`, 'warn'],
-};
-
-function renderSiteStatus(r) {
-  if (!r) return showStatus('');
-  const f = STATUS_TEXT[r.status] || STATUS_TEXT.error;
-  const [text, kind] = f(r.label ?? els.device.value, r.detail);
-  showStatus(text, kind);
-  els.allow.hidden = r.status !== 'needs-permission';
 }
 
 function explainError(e) {
@@ -74,143 +40,164 @@ function explainError(e) {
   return msg;
 }
 
+const SITE_MESSAGES = {
+  'reload-needed': 'Reload this page once so the extension can reach it.',
+  error: 'Something went wrong applying the device.',
+};
+
+function draw() {
+  state.devices = localDevices && localDevices.length ? localDevices : portDevices;
+  render(root, state, handlers);
+}
+
+async function run(fn) {
+  state.message = null;
+  try {
+    const r = await fn();
+    if (r && SITE_MESSAGES[r.status]) state.message = { text: SITE_MESSAGES[r.status], tone: 'warning' };
+  } catch (e) {
+    state.message = { text: explainError(e), tone: 'warning' };
+  }
+  draw();
+}
+
+const volTimers = new Map();
+const handlers = {
+  onDevice: (row, label) =>
+    run(() => {
+      if (row.mode === 'captured') return send('setForceDevice', { tabId: row.tabId, label });
+      if (row.isActive && !rememberOn) return send('startForce', { tabId: row.tabId, label, percent: row.percent });
+      return send('setSiteDevice', { tabId: row.tabId, label }); // other tabs can't be captured from here
+    }),
+  onRemember: (row, on) => {
+    rememberOn = on;
+    return run(async () => {
+      if (on) {
+        await send('stopForce', { tabId: row.tabId });
+        return send('setSiteDevice', { tabId: row.tabId, label: row.label });
+      }
+      return send('startForce', { tabId: row.tabId, label: row.label, percent: row.percent });
+    }).then(() => {
+      if (state.message) syncRemember(); // failed: the toggle follows the row's real mode again
+    });
+  },
+  onVolume: (row, percent) => {
+    clearTimeout(volTimers.get(row.tabId));
+    volTimers.set(row.tabId, setTimeout(() => run(() => send('setVolume', { tabId: row.tabId, percent: clampPercent(percent) })), 120));
+  },
+  onStop: (row) => run(() => send('stopForce', { tabId: row.tabId })),
+  onAllow: (row) => {
+    state.message = { text: 'Look for Chrome’s permission prompt next to the address bar…', tone: '' };
+    draw();
+    return run(() => send('requestSitePermission', { tabId: row.tabId }));
+  },
+  onSwitchTab: async (row) => {
+    try {
+      const tab = await chrome.tabs.update(row.tabId, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+    } catch (_) {}
+  },
+  onSettings: () => chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html#devices') }),
+  onSetup: () => chrome.tabs.create({ url: chrome.runtime.getURL('src/setup/setup.html') }),
+};
+
+function syncRemember() {
+  const active = state.rows.find((r) => r.isActive);
+  rememberOn = !active || active.mode !== 'captured';
+}
+
+// ---------- live state ----------
+function connect() {
+  const port = chrome.runtime.connect({ name: 'mixer' });
+  port.onMessage.addListener((m) => {
+    if (!m || m.type !== 'mixer') return;
+    state.rows = m.rows || [];
+    portDevices = m.devices || [];
+    syncRemember();
+    draw();
+  });
+  // The worker may be stopped while the popup is idle; reconnect and ask again.
+  port.onDisconnect.addListener(() => {
+    if (!closing) setTimeout(connect, 200);
+  });
+  port.postMessage({ type: 'hello', tabId });
+}
+
 async function loadDevices() {
   let outs = [];
   try {
     outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
   } catch (_) {}
-  let choices = listChoices(outs);
+  const choices = listChoices(outs);
   if (choices.length) {
+    localDevices = choices;
     chrome.storage.local.set({ devices: choices, devicesUpdatedAt: Date.now() });
-  } else {
-    const { devices } = await chrome.storage.local.get('devices');
-    choices = devices || [];
   }
-  els.banner.hidden = !(labelsHidden(outs) && choices.length === 0);
-  return choices;
+  state.labelsHidden = labelsHidden(outs) && !choices.length && !portDevices.length;
 }
 
-function fillDevices(choices, selected) {
-  els.device.replaceChildren();
-  const opts = [{ label: '' }, ...choices];
-  if (selected && !choices.some((c) => c.label === selected)) opts.push({ label: selected, missing: true });
-  for (const c of opts) {
-    const o = document.createElement('option');
-    o.value = c.label;
-    o.textContent = c.missing ? `${c.label} (not connected)` : displayName(c.label);
-    els.device.append(o);
-  }
-  els.device.value = selected || '';
-}
-
-function renderCaptured() {
-  const list = state.forcedTabs || [];
-  els.capturedSection.hidden = list.length === 0;
-  els.captured.replaceChildren();
-  for (const t of list) {
-    const li = document.createElement('li');
-    const span = document.createElement('span');
-    span.textContent = `${t.title || 'Tab'} → ${displayName(t.label)} · ${t.percent}%`;
-    span.title = span.textContent;
-    const b = document.createElement('button');
-    b.textContent = 'Stop';
-    b.addEventListener('click', () => run(() => send('stopForce', { tabId: t.tabId })));
-    li.append(span, b);
-    els.captured.append(li);
-  }
-}
-
-// Status returned by our own setSiteDevice call. It is fresher than the stored
-// one, which the page reports separately and may land after getTabState reads it.
-let lastSite = null;
-
-async function refresh() {
-  state = await send('getTabState', { tabId });
-  if (lastSite) state.siteStatus = lastSite;
-  lastSite = null;
-  const choices = await loadDevices();
-  const forced = state.forced;
-  const selected = forced ? forced.label : state.rule ? state.rule.label : '';
-  fillDevices(choices, selected);
-  setMode(forced ? 'capture' : 'site');
-  const percent = forced ? forced.percent : DEFAULT_PERCENT;
-  els.volume.value = percent;
-  els.volumeOut.textContent = `${percent}%`;
-  els.volumeHint.hidden = !!forced;
-  els.stop.hidden = !forced;
-
-  if (!state.host) {
-    els.host.textContent = 'This page can’t be routed (Chrome blocks extensions here).';
-    document.querySelectorAll('#routing select, #routing input, #routing button').forEach((e) => (e.disabled = true));
-    showStatus('');
-  } else {
-    els.host.textContent = state.host;
-    if (forced) showStatus(`Capturing this tab → ${displayName(forced.label)}.`, 'ok');
-    else renderSiteStatus(state.siteStatus || (state.rule ? null : { status: 'default' }));
-  }
-  renderCaptured();
-}
-
-async function run(fn) {
+async function loadShortcuts() {
+  const NAMES = { 'force-route': 'Capture', 'cycle-device': 'Next device' };
   try {
-    await fn();
-  } catch (e) {
-    showStatus(explainError(e), 'warn');
+    const cmds = await chrome.commands.getAll();
+    state.shortcuts = cmds
+      .filter((c) => NAMES[c.name])
+      .map((c) => ({ label: NAMES[c.name], keys: !c.shortcut ? [] : c.shortcut.includes('+') ? c.shortcut.split('+') : [...c.shortcut] }));
+  } catch (_) {}
+}
+
+// ---------- meters (~20 Hz while the popup is open) ----------
+const meters = new Map(); // tabId -> { level, peak: { value, heldMs } }
+let lastFrame = 0;
+let lastPoll = 0;
+let inFlight = false;
+let rafId = 0;
+
+function frame(now) {
+  rafId = requestAnimationFrame(frame);
+  if (now - lastPoll < 50 || inFlight) return;
+  if (!state.rows.some((r) => r.mode === 'captured')) {
+    if (meters.size) meters.clear();
     return;
   }
-  await refresh();
+  const dt = lastFrame ? now - lastFrame : 50;
+  lastPoll = lastFrame = now;
+  inFlight = true;
+  chrome.runtime
+    .sendMessage({ target: 'offscreen', type: 'levels' })
+    .then((res) => {
+      const raw = (res && res.ok && res.levels) || {};
+      const out = {};
+      for (const r of state.rows) {
+        if (r.mode !== 'captured') continue;
+        const lv = raw[r.tabId] || { rms: 0, peak: 0 };
+        const prev = meters.get(r.tabId) || { level: 0, peak: null };
+        const level = smooth(prev.level, toBar(toDbfs(lv.rms)), dt);
+        const peak = peakHold(prev.peak, toBar(toDbfs(lv.peak)), dt); // levels.peak is a linear sample amplitude
+        meters.set(r.tabId, { level, peak });
+        out[r.tabId] = { level, peak: peak.value };
+      }
+      state.levels = out;
+      renderLevels(root, out);
+    })
+    .catch(() => {}) // no offscreen engine yet (nothing captured since the browser started)
+    .finally(() => (inFlight = false));
 }
 
-els.device.addEventListener('change', () =>
-  run(async () => {
-    const label = els.device.value;
-    if (mode() === 'capture') {
-      if (state.forced) await send('setForceDevice', { tabId, label });
-      else await send('startForce', { tabId, label, percent: clampPercent(els.volume.value) });
-    } else {
-      lastSite = await send('setSiteDevice', { tabId, label });
-    }
-  })
-);
-
-document.querySelectorAll('input[name="mode"]').forEach((r) =>
-  r.addEventListener('change', () =>
-    run(async () => {
-      const label = els.device.value;
-      if (mode() === 'capture') {
-        await send('startForce', { tabId, label, percent: clampPercent(els.volume.value) });
-      } else {
-        await send('stopForce', { tabId });
-        lastSite = await send('setSiteDevice', { tabId, label });
-      }
-    })
-  )
-);
-
-let volTimer = null;
-els.volume.addEventListener('input', () => {
-  els.volumeOut.textContent = `${els.volume.value}%`;
-  clearTimeout(volTimer);
-  volTimer = setTimeout(() => run(() => send('setVolume', { tabId, percent: clampPercent(els.volume.value) })), 120);
+addEventListener('pagehide', () => {
+  closing = true;
+  cancelAnimationFrame(rafId);
 });
-
-els.allow.addEventListener('click', async () => {
-  showStatus('Look for Chrome’s permission prompt next to the address bar…');
-  try {
-    const r = await send('requestSitePermission', { tabId });
-    renderSiteStatus(r);
-  } catch (e) {
-    showStatus(explainError(e), 'warn');
-  }
-});
-
-els.stop.addEventListener('click', () => run(() => send('stopForce', { tabId })));
-$('open-setup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('src/setup/setup.html') }));
-$('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
 (async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  tabId = tab ? tab.id : null;
-  if (tabId === null) return showStatus('No active tab.', 'warn');
-  await refresh().catch((e) => showStatus(explainError(e), 'warn'));
+  if (TAB_OVERRIDE) tabId = TAB_OVERRIDE;
+  else {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    tabId = tab ? tab.id : null;
+  }
+  draw();
+  await Promise.all([loadDevices(), loadShortcuts()]);
+  connect();
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => loadDevices().then(draw));
+  rafId = requestAnimationFrame(frame);
 })();

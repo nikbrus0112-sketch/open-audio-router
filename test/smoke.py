@@ -64,7 +64,11 @@ with sync_playwright() as p:
         pg.wait_for_load_state("load"); time.sleep(0.8)
         check(f"{name} page renders", pg.locator("h1").count() > 0)
         if name == "popup":
-            check("popup marks chrome-extension page as unroutable", "can’t be routed" in pg.locator("#host").inner_text())
+            # Opened as a tab, the popup's "active tab" is itself: a chrome-extension:// page
+            pg.wait_for_function("document.querySelector('.this-tab .pill')?.textContent === 'Unavailable'", timeout=5000)
+            live = pg.evaluate("[...document.querySelectorAll('.this-tab select, .this-tab input, .this-tab button')].filter(e => !e.disabled).length")
+            check("popup marks chrome-extension page as unroutable", live == 0 and "change where this page plays" in pg.locator(".this-tab .status").inner_text(),
+                  f"enabled controls={live}")
         if name == "setup":
             pg.click("#grant"); time.sleep(1.0)
             check("setup grant flow completes", pg.locator("#result").inner_text() != "", pg.locator("#result").inner_text())
@@ -112,6 +116,42 @@ with sync_playwright() as p:
         sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
     else:
         check("fake output devices available", False, "setup cached no devices")
+
+    # Popup mixer (stage 10.2) pointed at a fixture tab via ?tab=
+    fx = ctx.new_page(); watch(fx, "popup-fixture"); fx.goto(f"{base}/page.html?popup")
+    fx.evaluate("navigator.mediaDevices.getUserMedia({audio:true}).then(s => s.getTracks().forEach(t => t.stop()))")
+    fx_id = sw.evaluate("() => chrome.tabs.query({}).then(ts => ts.find(t => t.url.endsWith('page.html?popup')).id)")
+    pop = ctx.new_page(); watch(pop, "popup-mixer")
+    pop.goto(f"chrome-extension://{ext_id}/src/popup/popup.html?tab={fx_id}")
+    try:
+        pop.wait_for_function("document.querySelector('.tab-host')?.textContent === '127.0.0.1' && document.querySelectorAll('#device option').length > 2", timeout=5000)
+        shown = True
+    except Exception:
+        shown = False
+    check("popup mixer: shows this tab", shown, pop.locator(".tab-line").inner_text() if pop.locator(".tab-line").count() else "no card")
+    pop.select_option("#device", "Fake Audio Output 2")
+    rule = sink = pill = None
+    for _ in range(40):
+        rule = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => (r.siteRules || {})['127.0.0.1'] || null)")
+        sink = fx.evaluate("document.getElementById('a').sinkId")
+        pill = pop.locator(".this-tab .pill").inner_text()
+        if rule and rule.get("label") == "Fake Audio Output 2" and sink not in ("", "default") and pill == "Remembered": break
+        time.sleep(0.25)
+    check("popup mixer: device change saves rule", bool(rule) and rule.get("label") == "Fake Audio Output 2" and sink not in ("", "default"),
+          f"rule={json.dumps(rule)} sinkId={sink!r}")
+    check("popup mixer: pill shows Remembered", pill == "Remembered", repr(pill))
+    # Pretend the tab is captured and feed the engine a self-test oscillator under its id,
+    # so the popup's meter loop polls real levels for 2 s.
+    sw.evaluate("(id) => chrome.storage.session.set({ forced: { [id]: { label: 'Fake Audio Output 2', percent: 100 } } })", fx_id)
+    sw.evaluate("(id) => chrome.runtime.sendMessage({ target: 'offscreen', type: 'selfTest', tabId: id, amplitude: 0.5, percent: 100 })", fx_id)
+    pop_errs_before = len([e for e in errors if e.startswith("popup-mixer:")])
+    time.sleep(2.0)
+    level = pop.evaluate("parseFloat(getComputedStyle(document.querySelector('.this-tab .meter')).getPropertyValue('--level')) || 0")
+    pop_errs = [e for e in errors if e.startswith("popup-mixer:")][pop_errs_before:]
+    check("popup mixer: no errors while metering", not pop_errs and level > 0.5, f"meter level={level:.2f}; " + "; ".join(pop_errs[:3]))
+    sw.evaluate("(id) => chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop', tabId: id })", fx_id)
+    sw.evaluate("() => Promise.all([chrome.storage.session.set({ forced: {} }), chrome.storage.local.set({ siteRules: {} })])")
+    pop.close(); fx.close()
 
     # Settings page lists saved sites and "Forget" removes one
     sw.evaluate("""() => chrome.storage.local.set({ siteRules: {

@@ -181,30 +181,6 @@ async function flashBadge(tabId, text) {
   } catch (_) {}
 }
 
-// ---------- state for the popup ----------
-async function getTabState(tabId) {
-  const tab = await chrome.tabs.get(tabId);
-  const host = hostFromUrl(tab.url);
-  const rules = await getRules();
-  const forced = await getForced();
-  const status = await currentStatus(tabId, tab);
-  const forcedTabs = [];
-  for (const [id, f] of Object.entries(forced)) {
-    try {
-      const t = await chrome.tabs.get(Number(id));
-      forcedTabs.push({ tabId: Number(id), title: t.title, label: f.label, percent: f.percent });
-    } catch (_) {}
-  }
-  return {
-    tabId,
-    host,
-    rule: host ? getRule(rules, host) : null,
-    forced: forced[tabId] || null,
-    siteStatus: status,
-    forcedTabs,
-  };
-}
-
 // ---------- live mixer state (popup port "mixer") ----------
 // The popup connects, says { type: 'hello', tabId }, and then gets
 // { type: 'mixer', activeTabId, rows, devices } now and after every relevant change.
@@ -293,7 +269,6 @@ function serial(tabId, fn) {
 
 // ---------- messages ----------
 const handlers = {
-  getTabState: (m) => getTabState(m.tabId),
   setSiteDevice: (m) => setSiteDevice(m.tabId, m.label),
   requestSitePermission: (m) => requestSitePermission(m.tabId),
   startForce: (m) => serial(m.tabId, () => startForce(m.tabId, m.label, m.percent)),
