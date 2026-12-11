@@ -6,6 +6,16 @@ A free, open-source Chrome extension that sends any tab's audio to any output de
 
 No accounts, no license keys, no paid tier, no analytics. Nothing leaves your browser.
 
+## Screenshots
+
+| Popup: a captured tab boosted to 250% | Popup: every tab that's playing (dark) |
+|---|---|
+| <img src="docs/screens/popup-captured-boosted-light.png" width="360" alt="Popup mixer with the current tab captured to AirPods Pro at 250% and a live level meter"> | <img src="docs/screens/popup-six-tabs-dark.png" width="360" alt="Popup mixer in dark mode listing six tabs, each with its own device menu"> |
+
+| Settings: saved sites | Settings: devices with test tones (dark) |
+|---|---|
+| <img src="docs/screens/options-sites-light.png" width="450" alt="Saved Sites pane with search, an inline device menu per site and an Undo toast"> | <img src="docs/screens/options-devices-dark.png" width="450" alt="Devices pane in dark mode with a Test button per output device"> |
+
 ## What it does
 
 | | |
@@ -15,7 +25,10 @@ No accounts, no license keys, no paid tier, no analytics. Nothing leaves your br
 | **Volume boost** | 0–300% per captured tab. |
 | **Unlimited tabs** | Route as many tabs to as many devices as you like. |
 | **Hotkeys** | `Alt+Shift+R` capture this tab (again to stop) · `Alt+Shift+D` next device. Change them at `chrome://extensions/shortcuts`. |
-| **Saved sites page** | See and forget every remembered site. |
+| **Mixer popup** | The current tab at the top, plus every tab that's playing sound, each with its own device menu. |
+| **Live level meters** | A moving level bar for each captured tab, after the volume boost. Meters need capture mode: Chrome only lets an extension measure audio it captures, so other playing tabs show a small "playing" indicator instead. |
+| **Test tones** | Settings → Devices plays a short tone on any output, so you can tell your speakers apart. |
+| **Saved sites** | Search every remembered site, change its device in place, and undo an accidental Forget. |
 
 ## Install (unpacked)
 
@@ -28,12 +41,14 @@ Requires Chrome 116 or newer (also works in Edge, Brave and other Chromium brows
 
 ## Using it
 
-Click the toolbar icon on a tab that's playing audio, pick a device, and choose how:
+Click the toolbar icon on a tab that's playing audio. The top card is the current tab: pick a device and choose how with the **Remember for this site** switch.
 
-- **Remember for this site.** Chrome only lets a website switch speakers if that site has microphone permission. The first time, the popup shows **Allow on this site**: click it and choose Allow in Chrome's prompt. The extension never records, but the site *could* use your mic later, so only do this for sites you trust. You can revoke it any time from the padlock menu. The toolbar badge shows **ON** when it's working and **!** when it needs your attention.
-- **Capture this tab.** No site permissions needed. Chrome shows a "sharing audio" indicator on the tab while it's captured, and after a browser restart you click the icon (or press `Alt+Shift+R`) again to re-capture. The badge shows **CAP**.
+- **Remember for this site (on).** Chrome only lets a website switch speakers if that site has microphone permission. The first time, the popup shows **Allow on this site**: click it and choose Allow in Chrome's prompt. The extension never records, but the site *could* use your mic later, so only do this for sites you trust. You can revoke it any time from the padlock menu. The toolbar badge shows **ON** when it's working and **!** when it needs your attention.
+- **Capture just this tab (off).** No site permissions needed. Chrome shows a "sharing audio" indicator on the tab while it's captured, and after a browser restart you click the icon (or press `Alt+Shift+R`) again to re-capture. The badge shows **CAP**.
 
 Moving the volume slider switches the tab to capture mode, because volume boost needs the capture pipeline.
+
+Below the card, **Playing now** lists the other tabs making sound. You can change a tab's saved device from there. Chrome only lets an extension capture the tab whose icon you clicked, so boosting another tab takes one click on **Switch to this tab to boost**. The gear opens Settings (devices, saved sites, shortcuts, about).
 
 ## How it works
 
@@ -45,6 +60,7 @@ Moving the volume slider switches the tab to capture mode, because volume boost 
 ```sh
 npm test          # unit tests, no dependencies (Node 20+)
 npm run smoke     # loads the extension in headless Chrome (pip install playwright)
+npm run screens   # renders every popup/settings state in light and dark to test/screens/
 npm run package   # dist/open-audio-router-v<version>.zip
 ```
 
@@ -58,7 +74,8 @@ Hands-on checks that need real speakers are listed in [`HUMAN_CHECKS.md`](HUMAN_
 - In site mode, players embedded from another site (for example a YouTube embed) only follow the choice if that embed is also allowed to use the microphone; otherwise they stay on the default device. Capture mode covers them.
 - Capture mode can't run on `chrome://` pages or the Web Store, and needs one click per tab after a restart.
 - Chrome has no API for an extension to change the *system* default device; this only routes browser tabs.
-- Capture mode, volume boost and keyboard shortcuts have not yet been verified on real hardware.
+- Level meters only work for captured tabs (Chrome only lets extensions measure audio they capture).
+- Capture mode, volume boost, keyboard shortcuts, meters and test tones have not yet been verified on real hardware.
 
 ## License
 

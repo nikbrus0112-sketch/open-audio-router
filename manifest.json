@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Open Audio Router",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Send any tab's audio to any speaker or headset. Per-site memory, capture mode, volume boost. Free and open source.",
   "minimum_chrome_version": "116",
   "icons": {
