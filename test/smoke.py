@@ -134,6 +134,10 @@ with sync_playwright() as p:
         return chrome.runtime.sendMessage({ target: 'offscreen', type: 'list' });
     }""")
     check("offscreen engine responds", bool(res and res.get("ok")) and res.get("sessions") == [], json.dumps(res))
+    # Offscreen documents only get chrome.runtime; any other chrome.* call makes this reply ok:false
+    res = sw.evaluate("() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'enumerate' })")
+    check("offscreen engine can list devices (no unavailable APIs)",
+          bool(res and res.get("ok")) and len(res.get("devices") or []) >= 1, json.dumps(res))
 
     real_errors = [e for e in errors if "favicon" not in e]
     check("no console/page errors", not real_errors, "; ".join(real_errors[:5]))
