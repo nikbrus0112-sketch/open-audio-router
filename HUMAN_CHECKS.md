@@ -1,5 +1,7 @@
 # Hands-on checks (about 10 minutes)
 
+> **Status:** all five checks were waived by the owner on 2026-12-11 for v0.1.0 (not verified by ear or keyboard). They remain the checklist for confirming a release on real hardware.
+
 Automated tests can't hear your speakers or press real keys, so these five checks are yours. Connect at least two outputs first (for example MacBook speakers + headphones/AirPods). Write the answers under each item.
 
 **Install:** `chrome://extensions` → Developer mode on → Load unpacked → this folder.
