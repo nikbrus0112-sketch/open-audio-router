@@ -265,10 +265,14 @@ with sync_playwright() as p:
     # Shortcuts and About (stage 11.3)
     st.evaluate("location.hash = '#shortcuts'"); st.wait_for_timeout(200)
     cmds = st.evaluate("""[...document.querySelectorAll('#shortcut-list > li')].filter(li => li.offsetParent).map(li => ({
-        name: li.dataset.command, keys: [...li.querySelectorAll('kbd')].map(k => k.textContent).join('') }))""")
+        name: li.dataset.command, keys: [...li.querySelectorAll('kbd')].map(k => k.textContent).join(''),
+        text: li.textContent }))""")
+    # Chrome may leave suggested keys unassigned (it does on Linux CI), so compare with what Chrome reports.
+    actual = st.evaluate("chrome.commands.getAll().then(cs => Object.fromEntries(cs.filter(c => c.name.indexOf('_') !== 0).map(c => [c.name, (c.shortcut || '').split('+').join('')])))")
     byname = {c["name"]: c["keys"] for c in cmds}
-    check("settings shortcuts", set(byname) == {"force-route", "cycle-device"} and byname["force-route"].endswith("R") and byname["cycle-device"].endswith("D"),
-          json.dumps(cmds))
+    unset_ok = all(c["keys"] or "Not set" in c["text"] for c in cmds)
+    check("settings shortcuts", set(byname) == {"force-route", "cycle-device"} and byname == actual and unset_ok,
+          f"shown {json.dumps(byname)}, chrome {json.dumps(actual)}")
     st.evaluate("location.hash = '#about'"); st.wait_for_timeout(200)
     version = st.locator("#version").inner_text()
     manifest_version = json.loads((ROOT / "manifest.json").read_text())["version"]
