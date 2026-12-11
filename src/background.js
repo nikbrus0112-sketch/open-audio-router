@@ -3,7 +3,7 @@
 import { hostFromUrl, getRule, setRule } from './lib/rules.js';
 import { nextLabel, displayName } from './lib/devices.js';
 import { clampPercent, DEFAULT_PERCENT } from './lib/volume.js';
-import { buildRows } from './lib/mixer.js';
+import { buildRows, RECENT_MS } from './lib/mixer.js';
 
 const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
 
@@ -42,10 +42,9 @@ async function getSiteStatus() {
 let creating = null;
 async function ensureOffscreen() {
   if (creating) return creating;
-  const contexts = await chrome.runtime.getContexts({
-    contextTypes: ['OFFSCREEN_DOCUMENT'],
-    documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)],
-  });
+  // An extension has at most one offscreen document, so any one is ours (the smoke
+  // harness creates it with a ?selftest=1 query, which an exact URL match would miss).
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
   if (contexts.length) return;
   if (!creating) {
     creating = chrome.offscreen
@@ -210,7 +209,7 @@ async function getTabState(tabId) {
 // The popup connects, says { type: 'hello', tabId }, and then gets
 // { type: 'mixer', activeTabId, rows, devices } now and after every relevant change.
 async function getMixerState(activeTabId) {
-  const [tabs, rules, forced, siteStatus, devices, { recent }] = await Promise.all([
+  const [tabs, rules, forced, siteStatus, devices, stored] = await Promise.all([
     chrome.tabs.query({}),
     getRules(),
     getForced(),
@@ -218,34 +217,54 @@ async function getMixerState(activeTabId) {
     getCachedDevices(),
     chrome.storage.session.get('recent'),
   ]);
-  const rows = buildRows({ activeTabId, tabs, forced, rules, siteStatus, recent: recent || {}, devices, now: Date.now() });
-  return { activeTabId, rows, devices };
+  const recent = stored.recent || {};
+  const now = Date.now();
+  const rows = buildRows({ activeTabId, tabs, forced, rules, siteStatus, recent, devices, now });
+  // Rows listed only because they were heard recently drop off when their minute is up.
+  const expiries = rows
+    .filter((r) => !r.isActive && !r.audible && r.mode !== 'captured' && recent[r.tabId])
+    .map((r) => recent[r.tabId] + RECENT_MS - now);
+  return { state: { activeTabId, rows, devices }, nextExpiry: expiries.length ? Math.max(0, Math.min(...expiries)) : null };
 }
 
-const mixerPorts = new Map(); // port -> active tab id it asked about
+// port -> { tabId (undefined until the popup says hello), seq, posted }
+const mixerPorts = new Map();
+let expiryTimer = null;
 async function pushMixer(port) {
-  if (!mixerPorts.has(port)) return;
+  const p = mixerPorts.get(port);
+  if (!p || p.tabId === undefined) return;
+  const seq = ++p.seq;
   try {
-    const state = await getMixerState(mixerPorts.get(port));
-    if (mixerPorts.has(port)) port.postMessage({ type: 'mixer', ...state });
+    const { state, nextExpiry } = await getMixerState(p.tabId);
+    if (mixerPorts.get(port) !== p || seq < p.posted) return; // closed, or a newer push already went out
+    p.posted = seq;
+    port.postMessage({ type: 'mixer', ...state });
+    if (nextExpiry !== null) {
+      clearTimeout(expiryTimer);
+      expiryTimer = setTimeout(schedulePush, nextExpiry + 50);
+    }
   } catch (_) {
     /* port closed mid-read */
   }
 }
-// Bursts of changes (several storage writes per user action) collapse into one push.
+// Bursts of changes (several storage writes per user action) collapse into one push,
+// sent at most 100 ms after the first change (a steady stream can't postpone it).
 let pushTimer = null;
 function schedulePush() {
-  if (!mixerPorts.size) return;
-  clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => mixerPorts.forEach((_, port) => pushMixer(port)), 100);
+  if (!mixerPorts.size || pushTimer) return;
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    mixerPorts.forEach((_, port) => pushMixer(port));
+  }, 100);
 }
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'mixer') return;
-  mixerPorts.set(port, null);
+  mixerPorts.set(port, { tabId: undefined, seq: 0, posted: 0 });
   port.onMessage.addListener((m) => {
-    if (m && m.type === 'hello') {
-      mixerPorts.set(port, Number.isInteger(m.tabId) ? m.tabId : null);
+    const p = mixerPorts.get(port);
+    if (p && m && m.type === 'hello') {
+      p.tabId = Number.isInteger(m.tabId) ? m.tabId : null;
       pushMixer(port);
     }
   });

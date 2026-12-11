@@ -53,6 +53,9 @@ with sync_playwright() as p:
     sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
     ext_id = sw.url.split("/")[2]
     check("service worker started", sw.url.endswith("/src/background.js"), sw.url)
+    # The offscreen engine is created here, first, with the test-only flag (stage 9.2).
+    # The extension itself always creates it without the flag.
+    sw.evaluate("""() => chrome.offscreen.createDocument({ url: 'src/offscreen/offscreen.html?selftest=1', reasons: ['USER_MEDIA'], justification: 'smoke' })""")
 
     for name, path in [("popup", "src/popup/popup.html"), ("options", "src/options/options.html"), ("setup", "src/setup/setup.html")]:
         pg = ctx.new_page(); watch(pg, name)
@@ -173,19 +176,44 @@ with sync_playwright() as p:
     time.sleep(1.0)
     n = mix.evaluate("(since) => window.__msgs.filter(x => x.at >= since).length", t0)
     check("mixer port: no push storm (10 rapid writes)", 1 <= n <= 3, f"{n} messages")
-    mix.close(); tab_a.close()
+    # A tab heard 59.5 s ago is listed, then drops off when its minute is up with no other change
+    tab_c = ctx.new_page(); watch(tab_c, "mixer-c"); tab_c.goto(f"{base}/page.html?c")
+    c_id = sw.evaluate("() => chrome.tabs.query({}).then(ts => ts.find(t => t.url.endsWith('page.html?c')).id)")
+    t0 = now_ms()
+    sw.evaluate("(id) => chrome.storage.session.set({ recent: { [id]: Date.now() - 59500 } })", c_id)
+    listed = wait_msg(lambda m: c_id in [r["tabId"] for r in m["rows"]], t0)
+    gone = wait_msg(lambda m: c_id not in [r["tabId"] for r in m["rows"]], (listed or {}).get("at", t0) + 1, timeout=2.0)
+    check("mixer port: quiet tab drops off after 60 s", listed is not None and gone is not None,
+          f"listed={listed is not None} dropped after {gone['at'] - listed['at']} ms" if listed and gone else f"listed={listed is not None} gone={gone is not None}")
+    mix.close(); tab_a.close(); tab_c.close()
     sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
 
-    # Offscreen engine can be created and answers
-    res = sw.evaluate("""async () => {
-        await chrome.offscreen.createDocument({ url: 'src/offscreen/offscreen.html', reasons: ['USER_MEDIA'], justification: 'smoke' });
-        return chrome.runtime.sendMessage({ target: 'offscreen', type: 'list' });
-    }""")
+    # Offscreen engine (created at the start of this run) answers
+    res = sw.evaluate("() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'list' })")
     check("offscreen engine responds", bool(res and res.get("ok")) and res.get("sessions") == [], json.dumps(res))
     # Offscreen documents only get chrome.runtime; any other chrome.* call makes this reply ok:false
     res = sw.evaluate("() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'enumerate' })")
     check("offscreen engine can list devices (no unavailable APIs)",
           bool(res and res.get("ok")) and len(res.get("devices") or []) >= 1, json.dumps(res))
+
+    # Level meters (stage 9): oscillator session through the capture gain -> analyser path
+    off = lambda msg: sw.evaluate("(m) => chrome.runtime.sendMessage(Object.assign({ target: 'offscreen' }, m))", msg)
+    res = off({"type": "levels"})
+    check("levels: empty", bool(res and res.get("ok")) and res.get("levels") == {}, json.dumps(res))
+    TID = 999001
+    res = off({"type": "selfTest", "tabId": TID, "amplitude": 0.5, "percent": 100})
+    time.sleep(0.4)
+    lv = (off({"type": "levels"}) or {}).get("levels", {}).get(str(TID))
+    r1 = lv and lv["rms"]
+    check("levels: oscillator rms", bool(r1) and abs(r1 - 0.3536) <= 0.0354, f"selfTest={json.dumps(res)} levels={json.dumps(lv)}")
+    off({"type": "setVolume", "tabId": TID, "percent": 200})
+    time.sleep(0.4)
+    lv2 = (off({"type": "levels"}) or {}).get("levels", {}).get(str(TID))
+    r2 = lv2 and lv2["rms"]
+    check("levels: gain applied", bool(r1 and r2) and 1.8 <= r2 / r1 <= 2.2, f"rms {r1} -> {r2}")
+    off({"type": "stop", "tabId": TID})
+    res = off({"type": "levels"})
+    check("levels: cleared on stop", bool(res and res.get("ok")) and str(TID) not in res.get("levels", {}), json.dumps(res))
 
     real_errors = [e for e in errors if "favicon" not in e]
     check("no console/page errors", not real_errors, "; ".join(real_errors[:5]))
