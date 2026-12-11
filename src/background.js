@@ -3,6 +3,7 @@
 import { hostFromUrl, getRule, setRule } from './lib/rules.js';
 import { nextLabel, displayName } from './lib/devices.js';
 import { clampPercent, DEFAULT_PERCENT } from './lib/volume.js';
+import { buildRows } from './lib/mixer.js';
 
 const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
 
@@ -205,6 +206,61 @@ async function getTabState(tabId) {
   };
 }
 
+// ---------- live mixer state (popup port "mixer") ----------
+// The popup connects, says { type: 'hello', tabId }, and then gets
+// { type: 'mixer', activeTabId, rows, devices } now and after every relevant change.
+async function getMixerState(activeTabId) {
+  const [tabs, rules, forced, siteStatus, devices, { recent }] = await Promise.all([
+    chrome.tabs.query({}),
+    getRules(),
+    getForced(),
+    getSiteStatus(),
+    getCachedDevices(),
+    chrome.storage.session.get('recent'),
+  ]);
+  const rows = buildRows({ activeTabId, tabs, forced, rules, siteStatus, recent: recent || {}, devices, now: Date.now() });
+  return { activeTabId, rows, devices };
+}
+
+const mixerPorts = new Map(); // port -> active tab id it asked about
+async function pushMixer(port) {
+  if (!mixerPorts.has(port)) return;
+  try {
+    const state = await getMixerState(mixerPorts.get(port));
+    if (mixerPorts.has(port)) port.postMessage({ type: 'mixer', ...state });
+  } catch (_) {
+    /* port closed mid-read */
+  }
+}
+// Bursts of changes (several storage writes per user action) collapse into one push.
+let pushTimer = null;
+function schedulePush() {
+  if (!mixerPorts.size) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => mixerPorts.forEach((_, port) => pushMixer(port)), 100);
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'mixer') return;
+  mixerPorts.set(port, null);
+  port.onMessage.addListener((m) => {
+    if (m && m.type === 'hello') {
+      mixerPorts.set(port, Number.isInteger(m.tabId) ? m.tabId : null);
+      pushMixer(port);
+    }
+  });
+  port.onDisconnect.addListener(() => mixerPorts.delete(port));
+});
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  // Remember when each tab was last heard, so it stays in the mixer for a minute after it goes quiet.
+  if ('audible' in info) mutate('session', 'recent', (r) => void (r[tabId] = Date.now()));
+  if ('audible' in info || 'title' in info || 'url' in info) schedulePush();
+});
+chrome.storage.onChanged.addListener((changes) => {
+  if (['siteRules', 'forced', 'siteStatus', 'devices', 'recent'].some((k) => k in changes)) schedulePush();
+});
+
 // Capture actions for one tab run one at a time: a second start while the first
 // is still opening the stream would fail with "active stream" and drop the change.
 const tabQueues = new Map();
@@ -294,10 +350,14 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 // ---------- lifecycle ----------
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  schedulePush();
   const forced = await getForced();
   if (forced[tabId]) await stopForce(tabId);
   await mutate('session', 'siteStatus', (all) => {
     delete all[tabId];
+  });
+  await mutate('session', 'recent', (r) => {
+    delete r[tabId];
   });
 });
 

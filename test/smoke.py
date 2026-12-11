@@ -128,6 +128,54 @@ with sync_playwright() as p:
     opt.close()
     sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
 
+    # Mixer port (stage 8): two fixture tabs, a rule, then one tab closed
+    tab_a = ctx.new_page(); watch(tab_a, "mixer-a"); tab_a.goto(f"{base}/page.html?a")
+    tab_b = ctx.new_page(); watch(tab_b, "mixer-b"); tab_b.goto(f"{base}/page.html?b")
+    ids = sw.evaluate("""() => chrome.tabs.query({}).then(ts => [
+        ts.find(t => t.url.endsWith('page.html?a')).id, ts.find(t => t.url.endsWith('page.html?b')).id])""")
+    a_id, b_id = ids
+    # B was "heard" a moment ago (headless has no audio hardware, so audible never flips here)
+    sw.evaluate("(id) => chrome.storage.session.set({ recent: { [id]: Date.now() } })", b_id)
+    mix = ctx.new_page(); watch(mix, "mixer-port")
+    mix.goto(f"chrome-extension://{ext_id}/src/setup/setup.html")
+    mix.evaluate("""(tabId) => {
+        window.__msgs = [];
+        window.__port = chrome.runtime.connect({ name: 'mixer' });
+        window.__port.onMessage.addListener((m) => window.__msgs.push({ at: Date.now(), m }));
+        window.__port.postMessage({ type: 'hello', tabId });
+    }""", a_id)
+    def wait_msg(pred, since, timeout=1.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            hit = mix.evaluate("([since]) => window.__msgs.filter(x => x.at >= since).map(x => ({ at: x.at, m: x.m }))", [since])
+            for x in hit:
+                if pred(x["m"]): return x
+            time.sleep(0.05)
+        return None
+    now_ms = lambda: mix.evaluate("Date.now()")
+    t0 = now_ms()
+    first = wait_msg(lambda m: m.get("type") == "mixer", 0, timeout=2.0)
+    rows = (first or {}).get("m", {}).get("rows", [])
+    check("mixer port: initial state",
+          [r["tabId"] for r in rows] == [a_id, b_id] and rows[0]["isActive"] and rows[0]["mode"] == "default",
+          json.dumps([(r["tabId"], r["mode"]) for r in rows]))
+    t0 = now_ms()
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: { '127.0.0.1': { label: 'Fake Audio Output 2', updatedAt: 5 } } })")
+    hit = wait_msg(lambda m: any(r["tabId"] == a_id and r["mode"] == "remembered" and r["label"] == "Fake Audio Output 2" for r in m["rows"]), t0)
+    check("mixer port: rule change pushed", hit is not None, f"after {hit['at'] - t0} ms" if hit else "no message within 1 s")
+    t0 = now_ms()
+    tab_b.close()
+    hit = wait_msg(lambda m: b_id not in [r["tabId"] for r in m["rows"]] and a_id in [r["tabId"] for r in m["rows"]], t0)
+    check("mixer port: closed tab removed", hit is not None, f"after {hit['at'] - t0} ms" if hit else "no message within 1 s")
+    time.sleep(0.3)
+    t0 = now_ms()
+    sw.evaluate("""async () => { for (let i = 0; i < 10; i++) await chrome.storage.local.set({ siteRules: { '127.0.0.1': { label: 'Fake Audio Output 2', updatedAt: 100 + i } } }); }""")
+    time.sleep(1.0)
+    n = mix.evaluate("(since) => window.__msgs.filter(x => x.at >= since).length", t0)
+    check("mixer port: no push storm (10 rapid writes)", 1 <= n <= 3, f"{n} messages")
+    mix.close(); tab_a.close()
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+
     # Offscreen engine can be created and answers
     res = sw.evaluate("""async () => {
         await chrome.offscreen.createDocument({ url: 'src/offscreen/offscreen.html', reasons: ['USER_MEDIA'], justification: 'smoke' });
