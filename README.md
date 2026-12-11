@@ -37,7 +37,7 @@ Moving the volume slider switches the tab to capture mode, because volume boost 
 
 ## How it works
 
-- **Site mode:** a content script in the page's main world calls `HTMLMediaElement.setSinkId()` on every `<audio>`/`<video>` (including ones created later or hidden in shadow DOM) and `AudioContext.setSinkId()` on every Web Audio context. Devices are remembered by *name*, because Chrome gives each site a different hashed ID for the same device. Embedded iframes follow the top page's choice.
+- **Site mode:** a content script in the page's main world calls `HTMLMediaElement.setSinkId()` on every `<audio>`/`<video>` (including ones created later, and ones inside shadow DOM once they call `play()`) and `AudioContext.setSinkId()` on every Web Audio context. Devices are remembered by *name*, because Chrome gives each site a different hashed ID for the same device. Embedded iframes follow the top page's choice.
 - **Capture mode:** `chrome.tabCapture` hands the tab's audio stream to an offscreen document, which plays it through an `AudioContext` with a gain node (volume) pointed at the chosen device with `setSinkId()`.
 
 ## Develop
