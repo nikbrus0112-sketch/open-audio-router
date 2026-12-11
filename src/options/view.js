@@ -90,7 +90,7 @@ function build(root, handlers) {
   // Devices
   ui.setupBtn = h('button', { class: 'btn', text: 'Run setup', onclick: () => call('onSetup') });
   ui.banner = h('div', { class: 'banner', hidden: true }, icon('warning'), h('span', { class: 'banner-text', text: 'Device names are hidden until you allow it once.' }), ui.setupBtn);
-  ui.devList = h('ul', { class: 'group', id: 'devices', 'aria-label': 'Output devices' });
+  ui.devList = h('ul', { class: 'group', id: 'device-list', 'aria-label': 'Output devices' });
   ui.devEmpty = h('div', { class: 'card', hidden: true }, h('div', { class: 'empty' }, icon('speaker'), h('span', { text: 'No output devices found.' })));
   ui.panes.devices = h('section', { class: 'pane', id: 'pane-devices', 'data-clip-check': '' },
     paneHead('Devices', 'Press Test to play a short tone, so you can tell your speakers and headsets apart.'),
@@ -106,7 +106,7 @@ function build(root, handlers) {
     h('label', { class: 'search' }, ui.search), ui.siteList, ui.siteEmpty);
 
   // Shortcuts
-  ui.keyList = h('ul', { class: 'group', id: 'shortcuts', 'aria-label': 'Keyboard shortcuts' });
+  ui.keyList = h('ul', { class: 'group', id: 'shortcut-list', 'aria-label': 'Keyboard shortcuts' });
   ui.panes.shortcuts = h('section', { class: 'pane', id: 'pane-shortcuts', 'data-clip-check': '' },
     paneHead('Shortcuts', 'They work on the current tab, even when the popup is closed.'),
     ui.keyList,

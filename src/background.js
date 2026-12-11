@@ -1,6 +1,6 @@
 // Service worker: owns state, talks to the offscreen engine (capture mode) and
 // to content scripts (site mode), and handles keyboard shortcuts.
-import { hostFromUrl, getRule, setRule } from './lib/rules.js';
+import { hostFromUrl, getRule, setRule, normalizeHost } from './lib/rules.js';
 import { nextLabel, displayName } from './lib/devices.js';
 import { clampPercent, DEFAULT_PERCENT } from './lib/volume.js';
 import { buildRows, RECENT_MS } from './lib/mixer.js';
@@ -284,8 +284,10 @@ const handlers = {
   setVolume: (m) => serial(m.tabId, () => setVolume(m.tabId, m.percent)),
   // Save a site's device without needing a tab (settings page inline edit and undo).
   setRule: async (m) => {
-    if (typeof m.host !== 'string' || typeof m.label !== 'string') throw new Error('host and label must be strings');
-    await mutate('local', 'siteRules', (r) => setRule(r, m.host, m.label));
+    const host = typeof m.host === 'string' ? normalizeHost(m.host) : '';
+    if (!/^[a-z0-9.\-[\]:]+$/.test(host)) throw new Error('Not a host name');
+    if (typeof m.label !== 'string' || m.label.length > 200) throw new Error('Not a device name');
+    await mutate('local', 'siteRules', (r) => setRule(r, host, m.label));
   },
   deleteRule: async (m) => {
     await mutate('local', 'siteRules', (r) => setRule(r, m.host, ''));

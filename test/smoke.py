@@ -149,12 +149,31 @@ with sync_playwright() as p:
         if len(after_forget) == 2: break
         time.sleep(0.25)
     toast = ss.locator(".toast").inner_text() if ss.locator(".toast").is_visible() else None
+    focus_after_forget = ss.evaluate("document.activeElement && document.activeElement.id")
     ss.click("#undo")
     restored = None
     for _ in range(20):
         restored = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => r.siteRules || {})")
         if len(restored) == 3: break
         time.sleep(0.25)
+    ss.wait_for_timeout(300)
+    focus_after_undo = ss.evaluate("document.activeElement && document.activeElement.dataset.host")
+    check("settings sites: focus follows forget and undo", focus_after_forget == "undo" and focus_after_undo == "a.example",
+          f"after forget: #{focus_after_forget}, after undo: {focus_after_undo}")
+    # Two forgets inside one toast: Undo brings both back
+    ss.click('#rules button[data-host="a.example"]'); ss.wait_for_timeout(300)
+    ss.click('#rules button[data-host="b.example"]'); ss.wait_for_timeout(300)
+    toast2 = ss.locator(".toast-text").inner_text()
+    ss.click("#undo")
+    both = None
+    for _ in range(20):
+        both = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => r.siteRules || {})")
+        if len(both) == 3: break
+        time.sleep(0.25)
+    check("settings sites: undo after two forgets restores both", toast2 == "Forgot 2 sites" and both.get("a.example", {}).get("label") == "Fake Audio Output 1" and both.get("b.example", {}).get("label") == "Fake Audio Output 2",
+          f"toast={toast2!r} rules={json.dumps(both)}")
+    bad = ss.evaluate("() => chrome.runtime.sendMessage({ type: 'setRule', host: 'https://x.example/path', label: 'X' })")
+    check("setRule rejects a URL as host", bad and bad.get("ok") is False, json.dumps(bad))
     check("settings sites: forget + undo",
           after_forget == ["b.example", "music.example"] and toast and "a.example" in toast and len(restored) == 3 and restored.get("a.example", {}).get("label") == "Fake Audio Output 1",
           f"after forget={after_forget} toast={toast!r} after undo={sorted(restored)} a.example={json.dumps(restored.get('a.example'))}")
@@ -221,20 +240,22 @@ with sync_playwright() as p:
     st = ctx.new_page(); watch(st, "settings")
     st.goto(f"chrome-extension://{ext_id}/src/options/options.html#devices")
     st.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=5000)
-    names = st.locator("#devices .row-main").all_inner_texts()
+    names = st.locator("#device-list .row-main").all_inner_texts()
     st.evaluate("""() => { window.__states = []; const t0 = performance.now();
-        const btn = [...document.querySelectorAll('#devices .row')].find(r => r.textContent.includes('Fake Audio Output 2')).querySelector('.test-btn');
+        const btn = [...document.querySelectorAll('#device-list .row')].find(r => r.textContent.includes('Fake Audio Output 2')).querySelector('.test-btn');
         new MutationObserver(() => window.__states.push([Math.round(performance.now() - t0), btn.dataset.state])).observe(btn, { attributes: true, attributeFilter: ['data-state'] });
         window.__t0 = t0; }""")
-    st.locator("#devices .row", has_text="Fake Audio Output 2").locator(".test-btn").click()
+    st.locator("#device-list .row", has_text="Fake Audio Output 2").locator(".test-btn").click()
     time.sleep(2.0)
     states = st.evaluate("window.__states")
     seq = [x[1] for x in states]
     idle_at = next((t for t, v in states if v == "idle"), None)
+    playing_at = next((t for t, v in states if v == "playing"), None)
+    tone_ms = (idle_at - playing_at) if idle_at is not None and playing_at is not None else 0
     st_errs = [e for e in errors if e.startswith("settings:")]
     check("settings devices: list + test tone",
-          "Fake Audio Output 1" in names and "Fake Audio Output 2" in names and seq[:1] == ["playing"] and "idle" in seq and idle_at is not None and idle_at < 2000 and not st_errs,
-          f"devices={names} states={states} errors={st_errs[:2]}")
+          "Fake Audio Output 1" in names and "Fake Audio Output 2" in names and seq[:1] == ["playing"] and "idle" in seq and idle_at is not None and idle_at < 2000 and tone_ms >= 700 and not st_errs,
+          f"devices={names} states={states} tone {tone_ms} ms errors={st_errs[:2]}")
     st.evaluate("location.hash = '#about'")
     st.wait_for_timeout(200)
     about = st.evaluate("[...document.querySelectorAll('.pane')].filter(p => !p.hidden).map(p => p.id)")
@@ -243,7 +264,7 @@ with sync_playwright() as p:
     check("settings routing", about == ["pane-about"] and back == ["pane-devices"], f"#about -> {about}, back -> {back}")
     # Shortcuts and About (stage 11.3)
     st.evaluate("location.hash = '#shortcuts'"); st.wait_for_timeout(200)
-    cmds = st.evaluate("""[...document.querySelectorAll('#shortcuts > li')].filter(li => li.offsetParent).map(li => ({
+    cmds = st.evaluate("""[...document.querySelectorAll('#shortcut-list > li')].filter(li => li.offsetParent).map(li => ({
         name: li.dataset.command, keys: [...li.querySelectorAll('kbd')].map(k => k.textContent).join('') }))""")
     byname = {c["name"]: c["keys"] for c in cmds}
     check("settings shortcuts", set(byname) == {"force-route", "cycle-device"} and byname["force-route"].endswith("R") and byname["cycle-device"].endswith("D"),

@@ -2,6 +2,7 @@
 // the level-meter loop, and turns user actions into background messages.
 // All rendering is in view.js.
 import { render, renderLevels } from './view.js';
+import { shortcutKeys } from '../lib/shortcuts.js';
 import { listChoices, labelsHidden } from '../lib/devices.js';
 import { clampPercent } from '../lib/volume.js';
 import { toBar, toDbfs, smooth, peakHold } from '../lib/meter.js';
@@ -182,7 +183,7 @@ async function loadShortcuts() {
     const cmds = await chrome.commands.getAll();
     state.shortcuts = cmds
       .filter((c) => NAMES[c.name])
-      .map((c) => ({ label: NAMES[c.name], keys: !c.shortcut ? [] : c.shortcut.includes('+') ? c.shortcut.split('+') : [...c.shortcut] }));
+      .map((c) => ({ label: NAMES[c.name], keys: shortcutKeys(c.shortcut) }));
   } catch (_) {}
 }
 

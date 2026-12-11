@@ -1,6 +1,7 @@
 // Settings controller: loads devices, saved sites and shortcuts, routes by
 // #hash, plays test tones and handles forget/undo. All rendering is in view.js.
 import { render, PANES } from './view.js';
+import { shortcutKeys } from '../lib/shortcuts.js';
 import { listChoices, labelsHidden, findDevice } from '../lib/devices.js';
 import { listRules } from '../lib/rules.js';
 
@@ -23,7 +24,7 @@ const state = {
   repoUrl: REPO_URL,
 };
 let outs = [];
-let forgotten = null;
+let forgotten = []; // sites forgotten while the current Undo toast is up
 let toastTimer = null;
 
 const draw = () => render(root, state, handlers);
@@ -55,10 +56,12 @@ async function loadShortcuts() {
   const cmds = await chrome.commands.getAll();
   state.shortcuts = cmds
     .filter((c) => !c.name.startsWith('_'))
-    .map((c) => ({ name: c.name, description: c.description, keys: !c.shortcut ? [] : c.shortcut.includes('+') ? c.shortcut.split('+') : [...c.shortcut] }));
+    .map((c) => ({ name: c.name, description: c.description, keys: shortcutKeys(c.shortcut) }));
 }
 
 // A short 440 Hz tone at −20 dBFS on one device, with 20 ms fades so it doesn't click.
+// Everything, including resume(), is raced against a timeout so a stuck device can't
+// leave the Test buttons disabled.
 async function playTone(label) {
   let sinkId = '';
   if (label) {
@@ -67,7 +70,7 @@ async function playTone(label) {
     sinkId = dev.deviceId;
   }
   const ctx = new AudioContext({ sinkId });
-  try {
+  const play = async () => {
     if (ctx.state === 'suspended') await ctx.resume();
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -81,11 +84,16 @@ async function playTone(label) {
     const ended = new Promise((resolve) => (osc.onended = resolve));
     osc.start(t);
     osc.stop(t + TONE.seconds);
-    await Promise.race([ended, new Promise((r) => setTimeout(r, TONE.seconds * 1000 + 500))]);
+    await ended;
+  };
+  try {
+    await Promise.race([play(), new Promise((r) => setTimeout(r, TONE.seconds * 1000 + 1000))]);
   } finally {
     await ctx.close().catch(() => {});
   }
 }
+
+const focusOn = (selector) => root.querySelector(selector)?.focus(); // call right after draw()
 
 function showToast(toast) {
   clearTimeout(toastTimer);
@@ -93,7 +101,7 @@ function showToast(toast) {
   if (toast) {
     toastTimer = setTimeout(() => {
       state.toast = null;
-      forgotten = null;
+      forgotten = [];
       draw();
     }, UNDO_MS);
   }
@@ -118,22 +126,43 @@ const handlers = {
     state.query = q;
     draw();
   },
-  onRuleDevice: (host, label) => send('setRule', { host, label }),
+  onRuleDevice: async (host, label) => {
+    try {
+      await send('setRule', { host, label });
+    } catch (e) {
+      showToast({ text: `Couldn’t save ${host}: ${e.message}`, undo: false });
+      await loadRules(); // put the menu back to what's actually stored
+      draw();
+    }
+  },
   onForget: async (host) => {
     const rule = state.rules.find((r) => r.host === host);
     if (!rule) return;
-    await send('deleteRule', { host });
-    forgotten = { host, label: rule.label };
-    showToast({ text: `Forgot ${host}`, undo: true });
+    try {
+      await send('deleteRule', { host });
+    } catch (e) {
+      showToast({ text: `Couldn’t forget ${host}: ${e.message}`, undo: false });
+      return draw();
+    }
+    forgotten.push({ host, label: rule.label });
+    showToast({ text: forgotten.length === 1 ? `Forgot ${host}` : `Forgot ${forgotten.length} sites`, undo: true });
     draw();
+    focusOn('#undo'); // the focused row is gone; keep keyboard users in place
   },
   onUndo: async () => {
-    if (!forgotten) return;
-    const { host, label } = forgotten;
-    forgotten = null;
+    if (!forgotten.length) return;
+    const restore = forgotten;
+    try {
+      for (const { host, label } of restore) await send('setRule', { host, label });
+    } catch (e) {
+      showToast({ text: `Couldn’t restore: ${e.message}`, undo: true });
+      return draw();
+    }
+    forgotten = [];
     showToast(null);
+    await loadRules();
     draw();
-    await send('setRule', { host, label });
+    focusOn(`#rules button[data-host="${CSS.escape(restore[0].host)}"]`);
   },
   onChangeShortcuts: () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }),
 };

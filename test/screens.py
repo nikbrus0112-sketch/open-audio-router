@@ -28,7 +28,7 @@ def unnamed_controls(page):
     cdp = page.context.new_cdp_session(page)
     nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
     cdp.detach()
-    roles = {"button", "slider", "combobox", "switch", "checkbox", "PopUpButton"}
+    roles = {"button", "slider", "combobox", "switch", "checkbox", "PopUpButton", "searchbox", "textbox", "link"}
     bad = []
     for n in nodes:
         role = (n.get("role") or {}).get("value")
