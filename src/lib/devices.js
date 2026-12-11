@@ -22,6 +22,7 @@ export function listChoices(devices) {
     if (d.kind && d.kind !== 'audiooutput') continue;
     if (PSEUDO_IDS.has(d.deviceId)) continue;
     if (!d.label) continue;
+    // ponytail: two devices with the same name collapse into one (devices are keyed by label); add " (2)" suffixes in both matchers if users hit it
     if (seen.has(d.label)) continue;
     seen.add(d.label);
     out.push({ deviceId: d.deviceId, label: d.label });

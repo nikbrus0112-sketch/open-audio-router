@@ -28,10 +28,11 @@ document.getElementById('grant').addEventListener('click', async () => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((t) => t.stop());
   } catch (e) {
-    result.textContent = `Chrome didn’t allow it (${e.name}). You can still use capture mode with the default list, or try again.`;
+    if (await show().catch(() => 0)) return; // labels may already be visible
+    result.textContent = `Chrome didn’t allow it (${e.name}). Check chrome://settings/content/microphone and, on a Mac, System Settings → Privacy & Security → Microphone, then try again. Capture mode still works with the default device.`;
     return;
   }
-  await show();
+  await show().catch((e) => (result.textContent = String(e)));
 });
 
 show().catch(() => {});
