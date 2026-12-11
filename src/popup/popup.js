@@ -114,17 +114,20 @@ function renderCaptured() {
     span.title = span.textContent;
     const b = document.createElement('button');
     b.textContent = 'Stop';
-    b.addEventListener('click', async () => {
-      await send('stopForce', { tabId: t.tabId });
-      await refresh();
-    });
+    b.addEventListener('click', () => run(() => send('stopForce', { tabId: t.tabId })));
     li.append(span, b);
     els.captured.append(li);
   }
 }
 
+// Status returned by our own setSiteDevice call. It is fresher than the stored
+// one, which the page reports separately and may land after getTabState reads it.
+let lastSite = null;
+
 async function refresh() {
   state = await send('getTabState', { tabId });
+  if (lastSite) state.siteStatus = lastSite;
+  lastSite = null;
   const choices = await loadDevices();
   const forced = state.forced;
   const selected = forced ? forced.label : state.rule ? state.rule.label : '';
@@ -165,8 +168,7 @@ els.device.addEventListener('change', () =>
       if (state.forced) await send('setForceDevice', { tabId, label });
       else await send('startForce', { tabId, label, percent: clampPercent(els.volume.value) });
     } else {
-      const r = await send('setSiteDevice', { tabId, label });
-      state.siteStatus = r;
+      lastSite = await send('setSiteDevice', { tabId, label });
     }
   })
 );
@@ -179,7 +181,7 @@ document.querySelectorAll('input[name="mode"]').forEach((r) =>
         await send('startForce', { tabId, label, percent: clampPercent(els.volume.value) });
       } else {
         await send('stopForce', { tabId });
-        await send('setSiteDevice', { tabId, label });
+        lastSite = await send('setSiteDevice', { tabId, label });
       }
     })
   )

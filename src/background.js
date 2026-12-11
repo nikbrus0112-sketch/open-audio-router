@@ -205,15 +205,26 @@ async function getTabState(tabId) {
   };
 }
 
+// Capture actions for one tab run one at a time: a second start while the first
+// is still opening the stream would fail with "active stream" and drop the change.
+const tabQueues = new Map();
+function serial(tabId, fn) {
+  const run = (tabQueues.get(tabId) || Promise.resolve()).then(fn);
+  const tail = run.catch(() => {});
+  tabQueues.set(tabId, tail);
+  tail.then(() => tabQueues.get(tabId) === tail && tabQueues.delete(tabId));
+  return run;
+}
+
 // ---------- messages ----------
 const handlers = {
   getTabState: (m) => getTabState(m.tabId),
   setSiteDevice: (m) => setSiteDevice(m.tabId, m.label),
   requestSitePermission: (m) => requestSitePermission(m.tabId),
-  startForce: (m) => startForce(m.tabId, m.label, m.percent),
-  stopForce: (m) => stopForce(m.tabId),
-  setForceDevice: (m) => setForceDevice(m.tabId, m.label),
-  setVolume: (m) => setVolume(m.tabId, m.percent),
+  startForce: (m) => serial(m.tabId, () => startForce(m.tabId, m.label, m.percent)),
+  stopForce: (m) => serial(m.tabId, () => stopForce(m.tabId)),
+  setForceDevice: (m) => serial(m.tabId, () => setForceDevice(m.tabId, m.label)),
+  setVolume: (m) => serial(m.tabId, () => setVolume(m.tabId, m.percent)),
   deleteRule: async (m) => {
     await mutate('local', 'siteRules', (r) => setRule(r, m.host, ''));
   },
@@ -256,26 +267,29 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   }
   if (!tab) return;
   const tabId = tab.id;
-  const host = hostFromUrl(tab.url);
-  const rule = host ? getRule(await getRules(), host) : null;
-  const forced = (await getForced())[tabId];
-  try {
-    if (command === 'force-route') {
-      if (forced) await stopForce(tabId);
-      else await startForce(tabId, rule ? rule.label : '');
-    } else if (command === 'cycle-device') {
-      const choices = await getCachedDevices();
-      const current = forced ? forced.label : rule ? rule.label : '';
-      const next = nextLabel(choices, current);
-      if (forced) await setForceDevice(tabId, next);
-      else if (host) await setSiteDevice(tabId, next);
-      await chrome.action.setTitle({ tabId, title: `Open Audio Router → ${displayName(next)}` });
-      await flashBadge(tabId, next ? next.slice(0, 4) : 'DEF');
+  // Read state inside the queue so a quick second press sees the first one's result.
+  await serial(tabId, async () => {
+    const host = hostFromUrl(tab.url);
+    const rule = host ? getRule(await getRules(), host) : null;
+    const forced = (await getForced())[tabId];
+    try {
+      if (command === 'force-route') {
+        if (forced) await stopForce(tabId);
+        else await startForce(tabId, rule ? rule.label : '');
+      } else if (command === 'cycle-device') {
+        const choices = await getCachedDevices();
+        const current = forced ? forced.label : rule ? rule.label : '';
+        const next = nextLabel(choices, current);
+        if (forced) await setForceDevice(tabId, next);
+        else if (host) await setSiteDevice(tabId, next);
+        await chrome.action.setTitle({ tabId, title: `Open Audio Router → ${displayName(next)}` });
+        await flashBadge(tabId, next ? next.slice(0, 4) : 'DEF');
+      }
+    } catch (e) {
+      console.warn('[open-audio-router]', command, e);
+      await flashBadge(tabId, 'ERR');
     }
-  } catch (e) {
-    console.warn('[open-audio-router]', command, e);
-    await flashBadge(tabId, 'ERR');
-  }
+  });
 });
 
 // ---------- lifecycle ----------

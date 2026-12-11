@@ -54,7 +54,10 @@ $('refresh').addEventListener('click', async () => {
 });
 $('open-setup').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('src/setup/setup.html') }));
 $('shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
-navigator.mediaDevices?.addEventListener?.('devicechange', loadDevices);
+navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+  await loadDevices();
+  await loadRules(); // refresh "(not connected)" marks
+});
 chrome.storage.onChanged.addListener((c, area) => {
   if (area === 'local' && c.siteRules) loadRules();
 });
