@@ -1,5 +1,7 @@
 # Open Audio Router
 
+[![test](https://github.com/nikbrus0112-sketch/open-audio-router/actions/workflows/test.yml/badge.svg)](https://github.com/nikbrus0112-sketch/open-audio-router/actions/workflows/test.yml)
+
 A free, open-source Chrome extension that sends any tab's audio to any output device: speakers, headphones, AirPods, or a virtual cable like BlackHole or VB-Cable for Discord and OBS.
 
 No accounts, no license keys, no paid tier, no analytics. Nothing leaves your browser.
@@ -17,7 +19,7 @@ No accounts, no license keys, no paid tier, no analytics. Nothing leaves your br
 
 ## Install (unpacked)
 
-1. Download or clone this repo (or grab the zip from Releases and unzip it).
+1. Clone this repo (`git clone https://github.com/nikbrus0112-sketch/open-audio-router.git`) or download the zip from [Releases](https://github.com/nikbrus0112-sketch/open-audio-router/releases) and unzip it.
 2. Open `chrome://extensions`, turn on **Developer mode**.
 3. Click **Load unpacked** and choose the folder containing `manifest.json`.
 4. A setup tab opens. Click **Show my devices**, then **Allow**. This lets the extension read your device *names*; the microphone is closed straight away and nothing is recorded.
