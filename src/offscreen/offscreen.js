@@ -5,8 +5,18 @@
 // output, so this replay is the only thing the user hears.
 import { findDevice, listChoices } from '../lib/devices.js';
 import { percentToGain } from '../lib/volume.js';
+import { rms } from '../lib/meter.js';
 
-const sessions = new Map(); // tabId -> { stream, ctx, gain, label, percent }
+// tabId -> { stream, ctx, gain, analyser, label, percent }. Graph: source -> gain -> destination,
+// with the analyser tapping the gain output so meters show the boosted level.
+const sessions = new Map();
+
+function addAnalyser(ctx, gain) {
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  gain.connect(analyser);
+  return analyser;
+}
 
 async function enumerate() {
   const devices = await navigator.mediaDevices.enumerateDevices();
@@ -55,7 +65,7 @@ async function start({ tabId, streamId, label, percent }) {
   const gain = ctx.createGain();
   gain.gain.value = percentToGain(percent);
   source.connect(gain).connect(ctx.destination);
-  const session = { stream, ctx, gain, label: label || '', percent };
+  const session = { stream, ctx, gain, analyser: addAnalyser(ctx, gain), label: label || '', percent };
   if (sessions.has(tabId)) await stop({ tabId }); // an overlapping start got here first
   sessions.set(tabId, session);
   for (const t of stream.getAudioTracks()) {
@@ -90,7 +100,7 @@ async function stop({ tabId }) {
   const s = sessions.get(tabId);
   if (!s) return { ok: true };
   sessions.delete(tabId);
-  s.stream.getTracks().forEach((t) => t.stop());
+  if (s.stream) s.stream.getTracks().forEach((t) => t.stop());
   await s.ctx.close().catch(() => {});
   return { ok: true };
 }
@@ -109,7 +119,39 @@ function list() {
   };
 }
 
-const handlers = { start, setDevice, setVolume, stop, list, enumerate: async () => ({ ok: true, devices: listChoices(await enumerate()) }) };
+// Current RMS and peak (0..1, after the volume gain) of every session, for the popup's meters.
+const buf = new Float32Array(1024);
+function levels() {
+  const out = {};
+  for (const [tabId, s] of sessions) {
+    s.analyser.getFloatTimeDomainData(buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+    out[tabId] = { rms: rms(buf), peak };
+  }
+  return { ok: true, levels: out };
+}
+
+// Test-only: a session fed by an oscillator instead of a captured tab, through the
+// same gain -> analyser path. Registered only when this document was created as
+// offscreen.html?selftest=1, which only the smoke harness does (see stage9.md 9.2 Notes).
+async function selfTest({ tabId, amplitude = 0.5, percent = 100 }) {
+  await stop({ tabId });
+  const ctx = new AudioContext();
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  amp.gain.value = amplitude;
+  const gain = ctx.createGain();
+  gain.gain.value = percentToGain(percent);
+  osc.connect(amp).connect(gain).connect(ctx.destination);
+  osc.start();
+  sessions.set(tabId, { stream: null, ctx, gain, analyser: addAnalyser(ctx, gain), label: '', percent });
+  if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+  return { ok: true, state: ctx.state };
+}
+
+const handlers = { start, setDevice, setVolume, stop, list, levels, enumerate: async () => ({ ok: true, devices: listChoices(await enumerate()) }) };
+if (new URLSearchParams(location.search).get('selftest') === '1') handlers.selfTest = selfTest;
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return;
