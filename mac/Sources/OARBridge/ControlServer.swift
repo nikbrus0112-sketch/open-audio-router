@@ -16,7 +16,8 @@ public struct ControlError: Error, CustomStringConvertible {
     public init(_ d: String) { description = d }
 }
 
-/// The app's local control socket used by `oarctl`. Handlers run on the main thread.
+/// The app's local control socket used by `oarctl`. Handlers run on the main thread;
+/// the socket queue never waits for main, so quitting mid-request can't deadlock.
 public final class ControlServer {
     let server: LineServer
     public var handler: (ControlRequest) throws -> Any? = { r in throw ControlError("unknown command: \(r.cmd)") }
@@ -34,12 +35,15 @@ public final class ControlServer {
               let cmd = obj["cmd"] as? String else {
             conn.sendLine(["ok": false, "error": "bad request"] as [String: Any]); return
         }
-        let req = ControlRequest(cmd: cmd, args: (obj["args"] as? [Any])?.map { "\($0)" } ?? [], body: obj)
-        var reply: [String: Any] = [:]
-        DispatchQueue.main.sync {
-            do { reply = ["ok": true, "result": try handler(req) ?? NSNull()] }
+        let args = (obj["args"] as? [Any])?.map { ($0 as? String) ?? "\($0)" } ?? []
+        let req = ControlRequest(cmd: cmd, args: args, body: obj)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            var reply: [String: Any]
+            do { reply = ["ok": true, "result": try self.handler(req) ?? NSNull()] }
             catch { reply = ["ok": false, "error": "\(error)"] }
+            if encodeLine(reply) == nil { reply = ["ok": false, "error": "\(cmd): reply contains a value JSON can't hold"] }
+            conn.sendLine(reply)
         }
-        conn.sendLine(reply)
     }
 }

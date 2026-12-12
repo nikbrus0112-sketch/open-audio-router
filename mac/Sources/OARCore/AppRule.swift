@@ -13,12 +13,23 @@ public struct AppRule: Codable, Equatable, Sendable {
         self.deviceName = deviceName
         self.percent = Volume.clamp(Double(percent))
     }
+
+    // Tolerant decoding: a missing name or volume isn't a reason to lose the rule.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(bundleID: try c.decode(String.self, forKey: .bundleID),
+                  deviceUID: try c.decode(String.self, forKey: .deviceUID),
+                  deviceName: try c.decodeIfPresent(String.self, forKey: .deviceName) ?? "",
+                  percent: try c.decodeIfPresent(Int.self, forKey: .percent) ?? Volume.defaultPercent)
+    }
 }
 
 /// Rules as JSON on disk, written atomically. A corrupt file is moved aside, not lost.
 public final class RuleStore {
     public let url: URL
     public private(set) var rules: [String: AppRule] = [:]
+    /// Set when the file exists but couldn't be read (e.g. permissions): saving would overwrite it.
+    public private(set) var readError: Error?
 
     public static var defaultURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -31,15 +42,22 @@ public final class RuleStore {
     }
 
     public func load() {
-        guard let data = try? Data(contentsOf: url) else { rules = [:]; return }
+        rules = [:]
+        readError = nil
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch { readError = error; return }
         do {
-            let list = try JSONDecoder().decode([AppRule].self, from: data)
+            // Entries are decoded one by one, so a single bad entry doesn't cost the others.
+            let raw = try JSONSerialization.jsonObject(with: data) as? [Any] ?? { throw CocoaError(.fileReadCorruptFile) }()
+            let list = raw.compactMap { item -> AppRule? in
+                guard let d = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+                return try? JSONDecoder().decode(AppRule.self, from: d)
+            }
             rules = Dictionary(list.map { ($0.bundleID, $0) }, uniquingKeysWith: { _, b in b })
         } catch {
-            let aside = url.appendingPathExtension("corrupt")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: url, to: aside)
-            rules = [:]
+            let stamp = Int(Date().timeIntervalSince1970)
+            try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(stamp)"))
         }
     }
 
@@ -47,6 +65,7 @@ public final class RuleStore {
     public func delete(_ bundleID: String) throws { rules[bundleID] = nil; try save() }
 
     func save() throws {
+        if let readError { throw readError }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]

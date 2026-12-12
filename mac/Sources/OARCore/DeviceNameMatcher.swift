@@ -9,6 +9,7 @@ public enum DeviceNameMatcher {
         var s = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         s = s.replacingOccurrences(of: #"^(default|communications)\s*-\s*"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #" \([0-9a-f]{4}:[0-9a-f]{4}\)$"#, with: "", options: .regularExpression) // USB vid:pid
         for suf in suffixes where s.hasSuffix(" (\(suf))") {
             s = String(s.dropLast(suf.count + 3))
             break

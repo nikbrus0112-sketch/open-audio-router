@@ -15,6 +15,7 @@ let package = Package(
         .executableTarget(name: "oar-capture-probe"),
         .testTarget(name: "OARCoreTests", dependencies: ["OARCore"]),
         .testTarget(name: "OARAudioTests", dependencies: ["OARAudio"]),
+        .testTarget(name: "OARBridgeTests", dependencies: ["OARBridge"]),
     ],
     swiftLanguageModes: [.v5]
 )

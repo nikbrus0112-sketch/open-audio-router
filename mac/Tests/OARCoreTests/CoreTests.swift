@@ -24,6 +24,8 @@ func sine(_ amp: Float, _ n: Int = 4800) -> [Float] {
     #expect(DeviceNameMatcher.find("Default - AirPods Pro (Bluetooth)", in: coreAudio) == 1)
     #expect(DeviceNameMatcher.find("BlackHole 2ch (Virtual)", in: coreAudio) == 2)
     #expect(DeviceNameMatcher.normalize("Studio (Mono)") == "studio (mono)") // unknown suffix kept
+    // Chrome labels USB devices with "(vid:pid)".
+    #expect(DeviceNameMatcher.find("Scarlett 2i2 USB (1235:8210)", in: ["Scarlett 2i2 USB"]) == 0)
 }
 
 // Meter parity with test/meter.test.js (same inputs, same outputs).
@@ -102,7 +104,33 @@ func sine(_ amp: Float, _ n: Int = 4800) -> [Float] {
     try Data("{not json".utf8).write(to: url)
     let bad = RuleStore(url: url)
     #expect(bad.rules.isEmpty)
-    #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path))
+    let aside = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("rules.json.corrupt-") }
+    #expect(aside.count == 1)
     try bad.set(AppRule(bundleID: "x", deviceUID: "y"))
     #expect(RuleStore(url: url).rules.count == 1)
+}
+
+@Test func ruleStoreKeepsGoodEntriesAndClamps() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oar-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("rules.json")
+    try Data(#"[{"bundleID":"a","deviceUID":"u"},{"bundleID":"b"},{"bundleID":"c","deviceUID":"v","percent":999}]"#.utf8).write(to: url)
+    let s = RuleStore(url: url)
+    #expect(s.rules.keys.sorted() == ["a", "c"])
+    #expect(s.rules["a"]?.percent == 100 && s.rules["a"]?.deviceName == "")
+    #expect(s.rules["c"]?.percent == 300)
+}
+
+@Test func ruleStoreRefusesToOverwriteUnreadableFile() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oar-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("rules.json")
+    try Data(#"[{"bundleID":"a","deviceUID":"u"}]"#.utf8).write(to: url)
+    chmod(url.path, 0o000)
+    defer { chmod(url.path, 0o600) }
+    let s = RuleStore(url: url)
+    #expect(s.readError != nil)
+    #expect(throws: (any Error).self) { try s.set(AppRule(bundleID: "x", deviceUID: "y")) }
 }

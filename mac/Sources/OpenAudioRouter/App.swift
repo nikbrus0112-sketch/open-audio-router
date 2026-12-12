@@ -9,18 +9,17 @@ let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionS
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
     var devices: DeviceMonitor!
+    var processes: ProcessMonitor!
 
     func applicationWillFinishLaunching(_ note: Notification) {
-        // Single instance: a second launch quits before touching the socket.
-        let me = ProcessInfo.processInfo.processIdentifier
-        let id = Bundle.main.bundleIdentifier ?? ""
-        if NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != me }) {
-            exit(0)
-        }
+        ignoreSIGPIPE()
+        // Single instance: a lock file held for the app's lifetime (two launches at once can't both quit).
+        if !acquireInstanceLock() { exit(0) }
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         devices = DeviceMonitor()
+        processes = ProcessMonitor()
         control.handler = { [unowned self] req in try self.command(req) }
         do { try control.start() } catch { NSLog("control socket: \(error)") }
     }
@@ -34,6 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { NSApp.terminate(nil) } // reply first
             return "bye"
         case "devices": return try jsonObject(devices.devices)
+        case "apps":
+            processes.refresh()
+            return try jsonObject(processes.apps)
         case "state": return ["version": appVersion, "pid": Int(ProcessInfo.processInfo.processIdentifier)]
         default: throw ControlError("unknown command: \(req.cmd)")
         }
