@@ -16,6 +16,14 @@ No accounts, no license keys, no paid tier, no analytics. Nothing leaves your br
 |---|---|
 | <img src="docs/screens/options-sites-light.png" width="450" alt="Saved Sites pane with search, an inline device menu per site and an Undo toast"> | <img src="docs/screens/options-devices-dark.png" width="450" alt="Devices pane in dark mode with a Test button per output device"> |
 
+## Mac app (new in v0.3.0)
+
+A menu bar app for macOS 14.2+ that routes each **Mac app** (Spotify, Zoom, Music…) to its own output with 0–300% volume, and shows the extension's Chrome tabs in the same panel. See [`mac/README.md`](mac/README.md) for install, the one-time Gatekeeper step and permissions.
+
+| Menu bar panel: Chrome tabs and apps | Menu bar panel (dark) |
+|---|---|
+| <img src="docs/screens/mac-panel-light.png" width="340" alt="Menu bar panel with the system output menu, a captured YouTube tab at 200% with a meter, a remembered radio tab, Chrome shown as per-tab, and Music on the MacBook speakers"> | <img src="docs/screens/mac-panel-dark.png" width="340" alt="Menu bar panel in dark mode with Spotify routed to AirPods Pro at 150% and zoom.us on the system default"> |
+
 ## What it does
 
 | | |

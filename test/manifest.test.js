@@ -77,3 +77,11 @@ test('only the smoke harness can create the test-only offscreen engine (?selftes
     assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /selftest/i, `${f} mentions selftest`);
   }
 });
+
+test('extension and Mac app versions match (manifest.json, package.json, Info.plist)', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const plist = readFileSync(join(ROOT, 'mac', 'Resources', 'Info.plist'), 'utf8');
+  const short = plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/)[1];
+  assert.equal(pkg.version, manifest.version);
+  assert.equal(short, manifest.version);
+});
