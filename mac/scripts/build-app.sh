@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 swift build -c release --product OpenAudioRouter
 swift build -c release --product oarctl
 swift build -c release --product oar-tone
+swift build -c release --product oar-native-host
 BIN="$(swift build -c release --show-bin-path)"
 APP="build/Open Audio Router.app"
 rm -rf "$APP"

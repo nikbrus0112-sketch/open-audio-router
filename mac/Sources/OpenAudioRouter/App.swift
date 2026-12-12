@@ -9,6 +9,7 @@ let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionS
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
+    let bridge = BridgeServer()
     var devices: DeviceMonitor!
     var processes: ProcessMonitor!
     var manager: RouteManager!
@@ -30,10 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         manager.reconcile()
         control.handler = { [unowned self] req in try self.command(req) }
         do { try control.start() } catch { NSLog("control socket: \(error)") }
+        do { try bridge.start() } catch { NSLog("bridge socket: \(error)") }
     }
 
     func applicationWillTerminate(_ note: Notification) {
         manager.stopAll()
+        bridge.stop()
         control.stop()
     }
 
@@ -75,6 +78,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let bundle = try req.arg(0)
             try manager.deleteRule(bundle)
             return "unrouted \(bundle)"
+        case "tabs":
+            var out: [String: Any] = ["connected": bridge.connected,
+                                      "tabs": try bridge.tabs.map { try jsonObject($0.row) }]
+            if req.args.contains("--debug") {
+                out["browsers"] = bridge.browsers.values.map { b -> [String: Any] in
+                    ["extensionId": b.hello?.extensionId ?? "", "version": b.hello?.version ?? "",
+                     "levels": b.levels.mapValues { ["rms": $0.rms, "peak": $0.peak] }]
+                }
+                out["metersOn"] = bridge.metersOn
+                out["sent"] = bridge.sentLog
+            }
+            return out
+        case "tab":
+            // tab set-device <tabId> <label> | set-volume <tabId> <percent> | activate <tabId>
+            let action = try req.arg(0)
+            guard let id = Int(try req.arg(1)), let hit = bridge.tabs.first(where: { $0.row.tabId == id }) else {
+                throw ControlError("no Chrome tab \(req.args.count > 1 ? req.args[1] : "")")
+            }
+            switch action {
+            case "set-device":
+                let label = req.args.count > 2 ? req.args[2] : ""
+                // A captured tab changes its capture output; any other tab saves the site's device.
+                let type = hit.row.mode == "captured" ? "setForceDevice" : "setSiteDevice"
+                return try bridge.requestSync(hit.browser, ["type": type, "tabId": id, "label": label]) ?? NSNull()
+            case "set-volume":
+                guard let p = Int(try req.arg(2)) else { throw ControlError("percent must be a whole number") }
+                return try bridge.requestSync(hit.browser, ["type": "setVolume", "tabId": id, "percent": p]) ?? NSNull()
+            case "activate":
+                return try bridge.requestSync(hit.browser, ["type": "activateTab", "tabId": id]) ?? NSNull()
+            default: throw ControlError("tab set-device|set-volume|activate")
+            }
+        case "meters":
+            bridge.setMeters(try req.arg(0) == "on")
+            return "meters \(bridge.metersOn ? "on" : "off")"
         case "browsers":
             // `browsers` lists guarded browsers; `browsers route-all <bundleID> on|off` opts one in or out.
             if req.args.first == "route-all" {

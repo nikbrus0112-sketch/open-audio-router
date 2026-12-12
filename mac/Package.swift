@@ -14,6 +14,7 @@ let package = Package(
         .executableTarget(name: "oarctl", dependencies: ["OARBridge"]),
         .executableTarget(name: "oar-capture-probe"),
         .executableTarget(name: "oar-tone", dependencies: ["OARAudio"]),
+        .executableTarget(name: "oar-native-host", dependencies: ["OARBridge"]),
         .testTarget(name: "OARCoreTests", dependencies: ["OARCore"]),
         .testTarget(name: "OARAudioTests", dependencies: ["OARAudio"]),
         .testTarget(name: "OARBridgeTests", dependencies: ["OARBridge"]),

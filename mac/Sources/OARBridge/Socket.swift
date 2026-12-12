@@ -6,7 +6,13 @@ public enum Paths {
             .appendingPathComponent("Library/Application Support/OpenAudioRouter", isDirectory: true)
     }
     public static var controlSocket: String { support.appendingPathComponent("control.sock").path }
-    public static var bridgeSocket: String { support.appendingPathComponent("bridge.sock").path }
+    /// `OAR_BRIDGE_SOCKET` overrides the path (host relay tests use a fake app socket).
+    public static var bridgeSocket: String {
+        ProcessInfo.processInfo.environment["OAR_BRIDGE_SOCKET"] ?? support.appendingPathComponent("bridge.sock").path
+    }
+    public static var logs: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/OpenAudioRouter", isDirectory: true)
+    }
     public static var instanceLock: String { support.appendingPathComponent("app.lock").path }
 
     public static func ensureSupport() throws {
