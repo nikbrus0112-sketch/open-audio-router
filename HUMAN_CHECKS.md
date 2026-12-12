@@ -1,6 +1,6 @@
 # Hands-on checks (about 10 minutes)
 
-> **Status:** checks 1–5 were waived by the owner on 2026-12-11 for v0.1.0; for v0.2.0 all six were waived with the owner review, phase 12.2 (not verified by ear, eye or keyboard). They remain the checklist for confirming a release on real hardware.
+> **Status:** checks 1–5 were waived by the owner on 2026-12-11 for v0.1.0; for v0.2.0 all six were waived with the owner review, phase 12.2; for v0.3.0 the Mac app checks below were waived with phase 19.2 (not verified by ear, eye or keyboard). They remain the checklist for confirming a release on real hardware.
 
 Automated tests can't hear your speakers or press real keys, so these checks are yours. Connect at least two outputs first (for example MacBook speakers + headphones/AirPods). Write the answers under each item.
 
@@ -24,3 +24,15 @@ Automated tests can't hear your speakers or press real keys, so these checks are
 6. **Phase 12.2 – v0.2.0 look and listen.** Reload the extension. Play YouTube in one tab and Spotify Web or SoundCloud in another.
    Open the popup on the YouTube tab, capture it to headphones at 200% and watch the meter. Check the other tab's row under *Playing now*. Open Settings → Devices and press *Test* on each device. Repeat in macOS dark mode.
    Looks clean, nothing cut off? Meter follows the music? Each test tone from the named device? →
+
+
+## Mac app (v0.3.0, phase 19.2, waived)
+
+**Install:** unzip `OpenAudioRouter-mac-v0.3.0.zip`, run `./install.sh`, then in `~/Applications` right-click **Open Audio Router → Open**. Reload the extension. Connect two outputs and play Music or Spotify plus a YouTube tab.
+
+1. Click the menu bar icon (speaker). Does the panel look right in light and dark mode? →
+2. Route Music/Spotify to headphones at 150 %. Only in the headphones, and louder? Lip-sync OK on a video? →
+3. Change the YouTube tab's device from the panel. Did the tab move? →
+4. Change the system output from the top menu. Did the Mac's output change? →
+5. Unplug the headphones (the app falls back to the system output), then replug them. Does the route come back? →
+6. Settings → General → turn on **Open at login**, restart the Mac. Is the menu bar icon there after login? →
