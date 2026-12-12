@@ -183,7 +183,13 @@ func sourceControlsWithoutLabels() throws -> (checked: Int, missing: [String]) {
 var failures: [String] = []
 var warnings: [String] = []
 let baselineURL = fixtures.appendingPathComponent("a11y-baseline.json")
-let a11yBaseline = (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: baselineURL))) ?? [:]
+// SwiftUI hosts different controls in AppKit on different macOS versions (on 15, pickers and
+// sliders too), so the baseline only gates on the major version it was recorded on.
+struct A11yBaseline: Codable { var macOS: Int; var counts: [String: Int] }
+let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+let storedBaseline = try? JSONDecoder().decode(A11yBaseline.self, from: Data(contentsOf: baselineURL))
+let gateA11y = storedBaseline?.macOS == osMajor
+let a11yBaseline = storedBaseline?.counts ?? [:]
 var unlabeledCounts: [String: Int] = [:]
 
 /// The panel's meters follow WindowVisibility; check it sees a window ordered in and out.
@@ -227,7 +233,7 @@ for entry in registry {
             // a real gap from that, so these are reported, and the source walk is the gate.
             if !missing.isEmpty { warnings.append("\(name): \(missing.count) AppKit-hosted control(s) without their own AX label: \(missing)") }
             unlabeledCounts[name] = missing.count
-            if missing.count > (a11yBaseline[name] ?? 0) {
+            if gateA11y && missing.count > (a11yBaseline[name] ?? 0) {
                 failures.append("\(name): \(missing.count) unlabeled AppKit-hosted controls, baseline \(a11yBaseline[name] ?? 0) (Fixtures/a11y-baseline.json; OAR_A11Y_UPDATE=1 to accept)")
             }
             if fit.width > entry.width + 0.5 { failures.append("\(name): width \(fit.width) > \(entry.width)") }
@@ -239,9 +245,10 @@ for entry in registry {
     }
 }
 warnings.forEach { print("note: \($0)") }
+if !gateA11y { print("note: a11y baseline was recorded on macOS \(storedBaseline?.macOS ?? 0), this is \(osMajor): counts reported, not gated") }
 if ProcessInfo.processInfo.environment["OAR_A11Y_UPDATE"] != nil {
     let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-    try enc.encode(unlabeledCounts.filter { $0.value > 0 }).write(to: baselineURL)
+    try enc.encode(A11yBaseline(macOS: osMajor, counts: unlabeledCounts.filter { $0.value > 0 })).write(to: baselineURL)
     failures.removeAll { $0.contains("a11y-baseline") }
     print("wrote \(baselineURL.lastPathComponent)")
 }
