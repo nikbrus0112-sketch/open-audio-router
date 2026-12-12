@@ -31,6 +31,21 @@ public struct MixerState: Codable, Equatable, Sendable {
     public init(activeTabId: Int?, rows: [TabRow], devices: [ChromeDevice], allRouted: Bool? = nil) {
         self.activeTabId = activeTabId; self.rows = rows; self.devices = devices; self.allRouted = allRouted
     }
+
+    /// Rows and devices decode one by one: a malformed row (page-supplied status, say) is
+    /// skipped instead of dropping the whole state.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        activeTabId = try? c.decodeIfPresent(Int.self, forKey: .activeTabId)
+        rows = (try c.decode([Lenient<TabRow>].self, forKey: .rows)).compactMap(\.value)
+        devices = ((try? c.decode([Lenient<ChromeDevice>].self, forKey: .devices)) ?? []).compactMap(\.value)
+        allRouted = try? c.decodeIfPresent(Bool.self, forKey: .allRouted)
+    }
+}
+
+struct Lenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 public struct TabLevel: Codable, Equatable, Sendable { public var rms: Double; public var peak: Double }

@@ -3,12 +3,14 @@ import OARBridge
 
 // Chrome native messaging host: relays Chrome's framed JSON on stdin/stdout to the
 // app's bridge.sock (one JSON object per line) and back. Retries the socket every 2 s
-// while the app isn't running, keeping only the latest `mixer` message to replay.
+// while the app isn't running, keeping only the latest `hello` and `mixer` to replay.
+// On each connect it first tells the app which browser started it (`host` message).
 // Exits when Chrome closes stdin. Never prints anything but protocol frames to stdout.
 
 ignoreSIGPIPE()
 try? FileManager.default.createDirectory(at: Paths.logs, withIntermediateDirectories: true)
-let logURL = Paths.logs.appendingPathComponent("host.log")
+let logURL = ProcessInfo.processInfo.environment["OAR_HOST_LOG"].map { URL(fileURLWithPath: $0) }
+    ?? Paths.logs.appendingPathComponent("host.log")
 let logHandle: FileHandle? = {
     if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
     let h = try? FileHandle(forWritingTo: logURL); _ = try? h?.seekToEnd(); return h
@@ -18,7 +20,21 @@ func log(_ s: String) { logHandle?.write(Data("\(Date()) [\(getpid())] \(s)\n".u
 let lock = NSLock()
 var sock: Int32 = -1
 var latestMixer: Data?
+var latestHello: Data?
 let outLock = NSLock()
+
+/// Bundle ID of the browser that launched us (our parent process), if it's an app.
+let browserBundleID: String = {
+    var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(getppid(), &buf, UInt32(buf.count)) > 0 else { return "" }
+    var url = URL(fileURLWithPath: String(cString: buf))
+    while url.path != "/" {
+        if url.pathExtension == "app", let id = Bundle(url: url)?.bundleIdentifier { return id }
+        url.deleteLastPathComponent()
+    }
+    return ""
+}()
+let hostMessage = try! JSONSerialization.data(withJSONObject: ["type": "host", "browser": browserBundleID, "pid": Int(getppid())])
 
 func writeStdout(_ frame: Data) {
     outLock.lock(); defer { outLock.unlock() }
@@ -41,10 +57,10 @@ func line(_ msg: Data) -> Data {
     return d
 }
 
-func sendToApp(_ msg: Data) -> Bool {
-    lock.lock(); let fd = sock; lock.unlock()
-    guard fd >= 0 else { return false }
-    do { try LineClient.writeAll(fd, line(msg)); return true } catch { return false }
+/// Writes under `lock`, so a replay on reconnect can't land after a newer message.
+func sendToAppLocked(_ msg: Data) -> Bool {
+    guard sock >= 0 else { return false }
+    do { try LineClient.writeAll(sock, line(msg)); return true } catch { return false }
 }
 
 // Socket side: connect (retrying), replay the latest mixer, relay lines to Chrome.
@@ -58,10 +74,12 @@ Thread.detachNewThread {
         }
         var tv = timeval(tv_sec: 0, tv_usec: 0) // no read timeout: the app may be quiet for long
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        lock.lock(); sock = fd; let replay = latestMixer; lock.unlock()
-        log("connected to app")
+        lock.lock()
+        sock = fd
+        for m in [hostMessage, latestHello, latestMixer] { if let m { _ = sendToAppLocked(m) } }
+        lock.unlock()
+        log("connected to app (browser \(browserBundleID.isEmpty ? "unknown" : browserBundleID))")
         announced = false
-        if let replay { _ = sendToApp(replay) }
         var buf = Data()
         var chunk = [UInt8](repeating: 0, count: 65536)
         while true {
@@ -92,9 +110,12 @@ while true {
     if n < 0 && errno == EINTR { continue }
     if n <= 0 { break }
     for msg in decoder.feed(Data(chunk[0..<n])) {
-        let isMixer = (try? JSONSerialization.jsonObject(with: msg) as? [String: Any])?["type"] as? String == "mixer"
-        if isMixer { lock.lock(); latestMixer = msg; lock.unlock() }
-        _ = sendToApp(msg) // while disconnected, only the latest mixer is kept (above)
+        let type = (try? JSONSerialization.jsonObject(with: msg) as? [String: Any])?["type"] as? String
+        lock.lock()
+        if type == "mixer" { latestMixer = msg }
+        if type == "hello" { latestHello = msg }
+        _ = sendToAppLocked(msg) // while disconnected, only the latest hello and mixer are kept
+        lock.unlock()
     }
 }
 log("stdin closed; exiting")

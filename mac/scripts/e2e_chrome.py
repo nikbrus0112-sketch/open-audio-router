@@ -94,6 +94,24 @@ with sync_playwright() as p:
     status = sw.evaluate("() => self.__oarBridge.status")
     check("e2e: reconnect", bool(back) and time.time() - t1 <= 5 and status == "connected" and not errors,
           f"tab back after {time.time() - t1:.2f} s, bridge {status}, errors {errors[:3]}")
+    # The host says which browser it serves; the app tells that browser when it routes all of it.
+    CFT = "com.google.chrome.for.testing"
+    br = oar("tabs", "--debug")["browsers"]
+    check("e2e: host identifies the browser", [b["bundleID"] for b in br] == [CFT], json.dumps(br))
+    routed = lambda: sw.evaluate("() => chrome.storage.session.get('allRouted').then(r => !!r.allRouted)")
+    try:
+        oar("browsers", "route-all", CFT, "on")
+        on1 = wait_for(routed, 3)
+        oar("quit")
+        off_on_quit = wait_for(lambda: not routed(), 3)
+        wait_for(lambda: subprocess.run(["pgrep", "-f", "Open Audio Router.app/Contents/MacOS/OpenAudioRouter"], capture_output=True).returncode != 0, 5)
+        subprocess.run([str(MAC / "scripts" / "run-app.sh")], check=True, capture_output=True)
+        on2 = wait_for(routed, 6)
+    finally:
+        oar("browsers", "route-all", CFT, "off")
+    off = wait_for(lambda: not routed(), 3)
+    check("e2e: allRouted follows route-all, cleared on quit, re-sent on start", bool(on1 and off_on_quit and on2 and off),
+          f"on {bool(on1)}, cleared on quit {bool(off_on_quit)}, re-sent {bool(on2)}, off {bool(off)}")
     sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
     ctx.close()
 

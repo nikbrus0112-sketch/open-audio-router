@@ -302,7 +302,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'siteStatus' && sender.tab) {
     const tabId = sender.tab.id;
     mutate('session', 'siteStatus', (all) => {
-      all[tabId] = { status: msg.status, label: msg.label, host: msg.host, at: Date.now() };
+      // The page's MAIN world can post anything through the content script: keep only strings.
+      const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+      all[tabId] = { status: str(msg.status, 40) || 'error', label: str(msg.label, 200), host: str(msg.host, 300), at: Date.now() };
     }).then(() => updateBadge(tabId));
     return;
   }

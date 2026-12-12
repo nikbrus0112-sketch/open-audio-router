@@ -31,10 +31,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         manager.reconcile()
         control.handler = { [unowned self] req in try self.command(req) }
         do { try control.start() } catch { NSLog("control socket: \(error)") }
+        bridge.onBrowserIdentified = { [unowned self] b in sendAllRouted(b) }
         do { try bridge.start() } catch { NSLog("bridge socket: \(error)") }
     }
 
+    /// Whether the app routes this browser as a whole (the popup then says so).
+    func allRouted(_ b: BridgeServer.Browser) -> Bool {
+        !b.bundleID.isEmpty && ChromeGuard.isGuardedBrowser(b.bundleID) && ChromeGuard.mayRoute(b.bundleID, optedIn: manager.routeAllBrowsers)
+    }
+
+    func sendAllRouted(_ b: BridgeServer.Browser) {
+        bridge.request(b.id, ["type": "allRouted", "on": allRouted(b)]) { _ in }
+    }
+
     func applicationWillTerminate(_ note: Notification) {
+        // The hosts outlive us, so the extension can't tell we're gone: clear its banner now.
+        for b in bridge.browsers.values where allRouted(b) {
+            _ = try? bridge.requestSync(b.id, ["type": "allRouted", "on": false], timeout: 0.5)
+        }
         manager.stopAll()
         bridge.stop()
         control.stop()
@@ -80,10 +94,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return "unrouted \(bundle)"
         case "tabs":
             var out: [String: Any] = ["connected": bridge.connected,
-                                      "tabs": try bridge.tabs.map { try jsonObject($0.row) }]
+                                      "tabs": try bridge.tabs.map { t -> Any in
+                                          var o = try jsonObject(t.row) as? [String: Any] ?? [:]
+                                          o["browser"] = t.browser
+                                          return o
+                                      }]
             if req.args.contains("--debug") {
-                out["browsers"] = bridge.browsers.values.map { b -> [String: Any] in
-                    ["extensionId": b.hello?.extensionId ?? "", "version": b.hello?.version ?? "",
+                out["browsers"] = bridge.browsers.values.sorted { $0.id < $1.id }.map { b -> [String: Any] in
+                    ["id": b.id, "bundleID": b.bundleID, "allRouted": allRouted(b),
+                     "extensionId": b.hello?.extensionId ?? "", "version": b.hello?.version ?? "",
                      "levels": b.levels.mapValues { ["rms": $0.rms, "peak": $0.peak] }]
                 }
                 out["metersOn"] = bridge.metersOn
@@ -91,10 +110,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return out
         case "tab":
-            // tab set-device <tabId> <label> | set-volume <tabId> <percent> | activate <tabId>
+            // tab set-device <tab> <label> | set-volume <tab> <percent> | activate <tab>
+            // <tab> is a tab id, or <browser>:<tabId> when two browsers have that id (see `tabs`).
             let action = try req.arg(0)
-            guard let id = Int(try req.arg(1)), let hit = bridge.tabs.first(where: { $0.row.tabId == id }) else {
-                throw ControlError("no Chrome tab \(req.args.count > 1 ? req.args[1] : "")")
+            let ref = try req.arg(1).split(separator: ":").map(String.init)
+            guard let id = ref.last.flatMap({ Int($0) }) else { throw ControlError("no Chrome tab \(req.args[1])") }
+            let browser = ref.count == 2 ? Int(ref[0]) : nil
+            let hits = bridge.tabs.filter { $0.row.tabId == id && (browser == nil || $0.browser == browser) }
+            guard let hit = hits.first else { throw ControlError("no Chrome tab \(req.args[1])") }
+            guard hits.count == 1 else {
+                throw ControlError("tab \(id) is open in \(hits.count) browsers; use \(hits.map { "\($0.browser):\(id)" }.joined(separator: " or "))")
             }
             switch action {
             case "set-device":
@@ -124,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings.routeAllBrowsers = set.sorted()
                 try settings.save()
                 manager.routeAllBrowsers = set
+                for b in bridge.browsers.values { sendAllRouted(b) }
             }
             return ["guarded": ChromeGuard.browsers.keys.sorted(), "routeAll": settings.routeAllBrowsers]
         case "rules":

@@ -10,13 +10,13 @@ mkdir -p "$T/home/Library/Application Support/Google/Chrome" "$T/home/Library/Ap
 echo '[]' > "$T/home/Library/Application Support/OpenAudioRouter/rules.json"
 snap() { (cd "$T/home" && find . | sort); }
 snap > "$T/before"
-HOME="$T/home" ./install.sh > "$T/install.log"
+OAR_NO_QUIT=1 HOME="$T/home" ./install.sh > "$T/install.log"
 listed=$(wc -l < "$T/home/Library/Application Support/OpenAudioRouter/installed-files.txt" | tr -d ' ')
 for b in "Google/Chrome" "Microsoft Edge"; do
   python3 -c "import json,sys; m=json.load(open(sys.argv[1])); assert m['allowed_origins']==['chrome-extension://dfjogmehimmddiedhjdmpeapcabippbg/'] and m['path'].endswith('/oar-native-host')" \
     "$T/home/Library/Application Support/$b/NativeMessagingHosts/com.openaudiorouter.bridge.json"
 done
-HOME="$T/home" ./install.sh --uninstall > "$T/uninstall.log"
+OAR_NO_QUIT=1 HOME="$T/home" ./install.sh --uninstall > "$T/uninstall.log"
 snap | grep -v '^./Applications$' > "$T/after" # ~/Applications itself is a standard folder and stays
 removed=$(grep -c '^removed ' "$T/uninstall.log")
 if diff "$T/before" "$T/after" >/dev/null && [ "$removed" = "$listed" ]; then
