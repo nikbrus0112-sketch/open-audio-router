@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
     let bridge = BridgeServer()
     let panel = PanelModel()
+    let settingsWindow = SettingsController()
     var devices: DeviceMonitor!
     var processes: ProcessMonitor!
     var manager: RouteManager!
@@ -28,10 +29,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         manager = RouteManager(store: RuleStore(), devices: devices, processes: processes)
         manager.routeAllBrowsers = Set(settings.routeAllBrowsers)
         panel.app = self
-        devices.onChange = { [unowned self] in manager.reconcile(); panel.rebuild() }
-        processes.onChange = { [unowned self] in manager.reconcile(); panel.rebuild() }
-        manager.onChange = { [unowned self] in panel.rebuild() }
-        bridge.onChange = { [unowned self] in panel.rebuild() }
+        settingsWindow.app = self
+        devices.onChange = { [unowned self] in manager.reconcile(); refreshUI() }
+        processes.onChange = { [unowned self] in manager.reconcile(); refreshUI() }
+        manager.onChange = { [unowned self] in refreshUI() }
+        bridge.onChange = { [unowned self] in refreshUI() }
         bridge.onLevels = { [unowned self] in panel.rebuild() }
         manager.reconcile()
         panel.rebuild()
@@ -39,6 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try control.start() } catch { NSLog("control socket: \(error)") }
         bridge.onBrowserIdentified = { [unowned self] b in sendAllRouted(b) }
         do { try bridge.start() } catch { NSLog("bridge socket: \(error)") }
+    }
+
+    func refreshUI() {
+        panel.rebuild()
+        if settingsWindow.isOpen { settingsWindow.rebuild() }
     }
 
     /// Opts a guarded browser in or out of native routing ("Route all of <browser>").
@@ -50,13 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try settings.save()
         manager.routeAllBrowsers = set
         for b in bridge.browsers.values { sendAllRouted(b) }
-        panel.rebuild()
+        refreshUI()
     }
 
-    func openSettings() {
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-    }
+    func openSettings(_ pane: SettingsState.Pane? = nil) { settingsWindow.show(pane) }
 
     /// Whether the app routes this browser as a whole (the popup then says so).
     func allRouted(_ b: BridgeServer.Browser) -> Bool {
@@ -177,6 +181,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case "aggregates":
             return DeviceMonitor.scan(includeOurs: true).filter { $0.uid.hasPrefix(aggregateUIDPrefix) }.map(\.name)
+        case "settings":
+            // settings open [pane] | settings state | settings close
+            switch req.args.first ?? "state" {
+            case "open":
+                let pane = req.args.count > 1 ? SettingsState.Pane(rawValue: req.args[1]) : nil
+                if req.args.count > 1 && pane == nil { throw ControlError("panes: apps devices chrome general about") }
+                openSettings(pane)
+                return ["open": settingsWindow.isOpen, "pane": settingsWindow.state.pane.rawValue,
+                        "title": NSApp.windows.first { $0.isVisible && $0.title.contains("Settings") }?.title ?? ""]
+            case "close":
+                NSApp.windows.first { $0.title.contains("Settings") }?.close()
+                return ["open": settingsWindow.isOpen]
+            default:
+                settingsWindow.rebuild()
+                return try jsonObject(settingsWindow.state)
+            }
+        case "test-tone":
+            // Same as Settings → Devices → Test. Tests use BlackHole so nothing is heard.
+            let d = try resolveDevice(try req.arg(0))
+            try settingsWindow.testTone(d.uid)
+            return "tone on \(d.name)"
         case "ui-state":
             // The menu bar panel's view model, as the panel shows it right now.
             processes.refresh()

@@ -27,6 +27,7 @@ public protocol Route: AnyObject {
     func stop()
 }
 extension DeviceMonitor: DeviceLookup {}
+extension RouteManager: RuleEditing { public var savedRules: [String: AppRule] { store.rules } }
 extension ProcessMonitor: AppLookup {}
 extension AppRouter: Route {}
 

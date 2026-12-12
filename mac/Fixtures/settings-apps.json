@@ -1,0 +1,85 @@
+{
+ "rules": [
+  {
+   "bundleID": "com.spotify.client",
+   "name": "Spotify",
+   "deviceUID": "airpods-uid",
+   "deviceName": "AirPods Pro",
+   "connected": true,
+   "percent": 150
+  },
+  {
+   "bundleID": "us.zoom.xos",
+   "name": "zoom.us",
+   "deviceUID": "",
+   "deviceName": "",
+   "connected": true,
+   "percent": 100
+  },
+  {
+   "bundleID": "com.apple.Music",
+   "name": "Music",
+   "deviceUID": "sony-uid",
+   "deviceName": "Sony WH-1000XM5",
+   "connected": false,
+   "percent": 100
+  }
+ ],
+ "devices": [
+  {
+   "uid": "BuiltInSpeakerDevice",
+   "name": "MacBook Air Speakers",
+   "transport": "builtin",
+   "isDefault": true
+  },
+  {
+   "uid": "airpods-uid",
+   "name": "AirPods Pro",
+   "transport": "bluetooth",
+   "isDefault": false
+  },
+  {
+   "uid": "display-uid",
+   "name": "Studio Display Speakers",
+   "transport": "usb",
+   "isDefault": false
+  },
+  {
+   "uid": "BlackHole2ch_UID",
+   "name": "BlackHole 2ch",
+   "transport": "virtual",
+   "isDefault": false
+  }
+ ],
+ "extensionID": "dfjogmehimmddiedhjdmpeapcabippbg",
+ "hostPath": "/Users/me/Applications/Open Audio Router.app/Contents/MacOS/oar-native-host",
+ "browsers": [
+  {
+   "bundleID": "com.google.Chrome",
+   "name": "Google Chrome",
+   "state": "installed",
+   "connected": true,
+   "routeAll": false
+  },
+  {
+   "bundleID": "com.microsoft.edgemac",
+   "name": "Microsoft Edge",
+   "state": "outdated",
+   "connected": false,
+   "routeAll": false
+  },
+  {
+   "bundleID": "com.vivaldi.Vivaldi",
+   "name": "Vivaldi",
+   "state": "notInstalled",
+   "connected": false,
+   "routeAll": false
+  }
+ ],
+ "openAtLogin": true,
+ "loginNeedsApproval": false,
+ "showMeters": true,
+ "version": "0.3.0",
+ "pane": "apps",
+ "undoName": "Undo Forget Discord"
+}
