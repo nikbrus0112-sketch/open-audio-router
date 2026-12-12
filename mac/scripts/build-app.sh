@@ -6,6 +6,7 @@ set -eu
 cd "$(dirname "$0")/.."
 swift build -c release --product OpenAudioRouter
 swift build -c release --product oarctl
+swift build -c release --product oar-tone
 BIN="$(swift build -c release --show-bin-path)"
 APP="build/Open Audio Router.app"
 rm -rf "$APP"
@@ -14,6 +15,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$BIN/OpenAudioRouter" "$APP/Contents/MacOS/"
 [ -f "$BIN/oar-native-host" ] && cp "$BIN/oar-native-host" "$APP/Contents/MacOS/"
 cp "$BIN/oarctl" build/oarctl
+cp "$BIN/oar-tone" build/oar-tone # silent test sound source (plays to BlackHole only)
 if [ -z "${OAR_SIGN_ID:-}" ]; then
   # Use the local identity only if it actually signs (a duplicate or broken one falls back to ad-hoc).
   t="build/.signtest"; cp /bin/echo "$t"
