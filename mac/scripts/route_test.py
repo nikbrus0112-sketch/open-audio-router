@@ -66,9 +66,15 @@ def basic():
         ratio = m200 / m100 if m100 else 0
         check("route gain", 1.6 <= ratio <= 2.4, f"rms {m200:.4f} at 200% = {ratio:.2f}x")
         rec200 = record()
-        ok = (rec100 is not None and rec200 is not None and abs(rec100 / TONE_RMS - 1) < 0.2 and abs(rec200 / (2 * TONE_RMS) - 1) < 0.2)
+        # At 0% BlackHole must be silent: any leak of the original would show up here
+        # regardless of phase (at 100%/200% a leak could partly cancel and hide).
+        oar("route", APP, bh, 0)
+        time.sleep(0.4)
+        rec0 = record()
+        oar("route", APP, bh, 200)
+        ok = (None not in (rec0, rec100, rec200) and rec0 < 0.005 and abs(rec100 / TONE_RMS - 1) < 0.2 and abs(rec200 / (2 * TONE_RMS) - 1) < 0.2)
         check("route destination (BlackHole)", ok,
-              f"recorded rms {rec100} at 100% / {rec200} at 200%, expected {TONE_RMS:.4f} / {2 * TONE_RMS:.4f} (original muted)")
+              f"recorded rms {rec0} at 0% / {rec100} at 100% / {rec200} at 200%, expected 0 / {TONE_RMS:.4f} / {2 * TONE_RMS:.4f} (original muted)")
         oar("unroute", APP)
         time.sleep(0.2)
         check("route cleanup", APP not in oar("levels") and oar("aggregates") == [], f"levels {oar('levels')}, aggregates {oar('aggregates')}")
@@ -97,7 +103,8 @@ def rules():
               f"status {st}, aggregates {oar('aggregates')}")
         oar("rule", "set", APP, bh, 150)
         back = wait_for(lambda: rule_status() == "active", 2)
-        check("device restored", bool(back) and abs(oar("levels")[APP]["percent"] - 150) == 0, f"status {rule_status()}")
+        lv = oar("levels").get(APP) or {}
+        check("device restored", bool(back) and lv.get("percent") == 150, f"status {rule_status()}, levels {lv}")
     finally:
         p.terminate(); p.wait()
     subprocess.run([f"{MAC}/scripts/run-app.sh"], capture_output=True, check=True)

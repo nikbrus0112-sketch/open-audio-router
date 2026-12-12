@@ -28,7 +28,7 @@ public final class AppRouter {
         shared = .allocate(capacity: 6)
         shared.initialize(repeating: 0, count: 6)
         shared[0] = Volume.gain(self.percent)
-        do { try build() } catch { teardown(); shared.deallocate(); throw error }
+        try build() // on failure deinit runs (all properties are set) and cleans up
     }
 
     deinit {
@@ -63,7 +63,7 @@ public final class AppRouter {
     public func stop() { teardown() }
 
     func build() throws {
-        guard CA.deviceID(forUID: deviceUID) != nil else { throw AudioError("output device \(deviceUID) not found") }
+        guard let devID = CA.deviceID(forUID: deviceUID) else { throw AudioError("output device \(deviceUID) not found") }
         let desc = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
         desc.uuid = UUID()
         desc.name = "Open Audio Router: \(bundleID)"
@@ -89,15 +89,32 @@ public final class AppRouter {
         // The aggregate's input buffers are the target device's own input streams (BlackHole has
         // some: the loopback of its output) followed by the tap. Reading the wrong one feeds our
         // output back into itself, so skip the device's inputs.
-        let devID = CA.deviceID(forUID: deviceUID)!
         let tapIndex = CA.array(devID, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput, of: AudioObjectID.self).count
         let shared = self.shared
         err = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, nil) { _, input, _, output, _ in
             AppRouter.render(input, output, shared, tapIndex: tapIndex)
         }
         guard err == noErr else { procID = nil; throw AudioError("create IOProc failed (\(err))") }
+        // Don't run the target's own inputs (e.g. a headset mic): that would open the mic and
+        // drop Bluetooth headsets to call quality. Only the tap's stream stays on.
+        disableInputs(below: tapIndex)
         err = AudioDeviceStart(aggregateID, procID)
         guard err == noErr else { throw AudioError("start failed (\(err))") }
+    }
+
+    /// kAudioDevicePropertyIOProcStreamUsage: { mIOProc (pointer), mNumberStreams (UInt32), mStreamIsOn[n] (UInt32) }.
+    func disableInputs(below count: Int) {
+        guard count > 0, let proc = procID else { return }
+        var addr = CA.address(kAudioDevicePropertyIOProcStreamUsage, kAudioObjectPropertyScopeInput)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(aggregateID, &addr, 0, nil, &size) == noErr, size >= 16 else { return }
+        let buf = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 8)
+        defer { buf.deallocate() }
+        buf.storeBytes(of: unsafeBitCast(proc, to: UnsafeMutableRawPointer.self), as: UnsafeMutableRawPointer.self)
+        guard AudioObjectGetPropertyData(aggregateID, &addr, 0, nil, &size, buf) == noErr else { return }
+        let n = Int(buf.load(fromByteOffset: 8, as: UInt32.self))
+        for i in 0..<min(count, n) { buf.storeBytes(of: UInt32(0), toByteOffset: 12 + 4 * i, as: UInt32.self) }
+        AudioObjectSetPropertyData(aggregateID, &addr, 0, nil, size, buf)
     }
 
     func teardown() {

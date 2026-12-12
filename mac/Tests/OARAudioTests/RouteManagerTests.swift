@@ -69,3 +69,31 @@ func makeManager() -> (RouteManager, FakeDevices, FakeApps, () -> [String]) {
     devs.list = saved; m.reconcile()
     #expect(m.status("afplay") == .active && m.routes["afplay"]?.percent == 150)
 }
+
+@Test func failedRouteRetriesAfterAppRestart() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("oar-rm-\(UUID()).json")
+    var fail = true
+    let d = FakeDevices(), a = FakeApps()
+    let m = RouteManager(store: RuleStore(url: url), devices: d, processes: a) { _, ids, uid, p in
+        if fail { throw AudioError("refused") }
+        return FakeRoute(ids, uid, p)
+    }
+    a.play("afplay")
+    try m.setRule(AppRule(bundleID: "afplay", deviceUID: "out-1"))
+    #expect(m.status("afplay") == .failed)
+    fail = false
+    m.reconcile()
+    #expect(m.status("afplay") == .failed) // no retry loop while nothing changed
+    a.list = []; m.reconcile()             // app quits
+    a.play("afplay"); m.reconcile()        // and plays again
+    #expect(m.status("afplay") == .active)
+}
+
+@Test func realRouterFailureCleansUp() {
+    // A device that doesn't exist: init throws, and deinit cleans up without a double free.
+    for _ in 0..<3 {
+        #expect(throws: (any Error).self) {
+            try AppRouter(bundleID: "x", processObjectIDs: [], deviceUID: "no-such-device-uid", percent: 100)
+        }
+    }
+}

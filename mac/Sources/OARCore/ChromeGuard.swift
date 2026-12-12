@@ -14,9 +14,16 @@ public enum ChromeGuard {
         "com.brave.browser": "Brave Browser",
         "com.microsoft.edgemac": "Microsoft Edge",
         "company.thebrowser.browser": "Arc",
+        "com.vivaldi.vivaldi": "Vivaldi",
+        "com.operasoftware.opera": "Opera",
+        "com.operasoftware.operagx": "Opera GX",
     ]
 
-    public static func isGuardedBrowser(_ bundleID: String) -> Bool { browsers[bundleID.lowercased()] != nil }
+    /// Each family's beta/dev/canary/nightly builds extend the main bundle ID with a dot.
+    public static func isGuardedBrowser(_ bundleID: String) -> Bool {
+        let id = bundleID.lowercased()
+        return browsers.keys.contains { id == $0 || id.hasPrefix($0 + ".") }
+    }
 
     public static func mayRoute(_ bundleID: String, optedIn: Set<String>) -> Bool {
         !isGuardedBrowser(bundleID) || optedIn.contains { $0.lowercased() == bundleID.lowercased() }
@@ -40,8 +47,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         RuleStore.defaultURL.deletingLastPathComponent().appendingPathComponent("settings.json")
     }
 
+    /// Missing file → defaults. An unreadable or corrupt file is moved aside first, so a
+    /// later save can't destroy the user's settings without a backup.
     public static func load(_ url: URL = defaultURL) -> AppSettings {
-        (try? JSONDecoder().decode(AppSettings.self, from: Data(contentsOf: url))) ?? AppSettings()
+        guard FileManager.default.fileExists(atPath: url.path) else { return AppSettings() }
+        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(AppSettings.self, from: d) { return s }
+        try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970))"))
+        return AppSettings()
     }
 
     public func save(_ url: URL = defaultURL) throws {

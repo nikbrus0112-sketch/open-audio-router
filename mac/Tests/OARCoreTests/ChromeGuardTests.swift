@@ -3,7 +3,8 @@ import Testing
 @testable import OARCore
 
 @Test(arguments: ["com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "com.google.chrome.for.testing",
-                  "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.Browser", "org.chromium.Chromium"])
+                  "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.Browser", "org.chromium.Chromium",
+                  "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Canary", "com.brave.Browser.nightly", "com.vivaldi.Vivaldi", "com.operasoftware.Opera"])
 func browsersAreGuarded(_ id: String) {
     #expect(ChromeGuard.isGuardedBrowser(id))
     #expect(!ChromeGuard.mayRoute(id, optedIn: []))
@@ -28,6 +29,9 @@ func othersAreNot(_ id: String) {
     var s = AppSettings(); s.routeAllBrowsers = ["com.google.Chrome"]; s.showMeters = false
     try s.save(url)
     #expect(AppSettings.load(url) == s)
+    try Data("{not json".utf8).write(to: url)
+    #expect(AppSettings.load(url) == AppSettings()) // corrupt → defaults, file moved aside
+    #expect(!FileManager.default.fileExists(atPath: url.path))
     try Data(#"{"showMeters":false}"#.utf8).write(to: url)
     #expect(AppSettings.load(url).showMeters == false && AppSettings.load(url).routeAllBrowsers.isEmpty)
 }

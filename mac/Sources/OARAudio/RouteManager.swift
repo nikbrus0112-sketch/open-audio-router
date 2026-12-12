@@ -83,6 +83,11 @@ public final class RouteManager {
     /// Route every playing app that has a rule and a connected device; tear down the rest.
     public func reconcile() {
         var changed = false
+        // A failure is retried once its cause may have changed: the app restarted or the device came and went.
+        for bundle in errors.keys where processes.app(bundle) == nil
+            || store.rules[bundle].map({ devices.device(uid: $0.deviceUID) == nil }) ?? true {
+            errors[bundle] = nil
+        }
         for (bundle, router) in routes {
             let rule = store.rules[bundle]
             let app = processes.app(bundle)

@@ -63,12 +63,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if req.cmd == "rule", req.args.first != "set" { throw ControlError("usage: rule set|delete …") }
             guard a.count >= 2 else { throw ControlError("usage: \(req.cmd) <bundleID> <device UID or name> [percent]") }
-            let percent = Int(a.count > 2 ? a[2] : "100") ?? 100
+            guard let percent = Int(a.count > 2 ? a[2] : "100") else { throw ControlError("percent must be a whole number, got \(a[2])") }
             // A UID that isn't connected is kept as is (it may be plugged in later).
             let dev = try? resolveDevice(a[1])
             processes.refresh()
             try manager.setRule(AppRule(bundleID: a[0], deviceUID: dev?.uid ?? a[1], deviceName: dev?.name ?? "", percent: percent))
-            return ["bundleID": a[0], "device": dev?.name ?? a[1], "percent": Volume.clamp(Double(percent)), "status": manager.status(a[0]).rawValue]
+            var reply: [String: Any] = ["bundleID": a[0], "device": dev?.name ?? a[1], "percent": Volume.clamp(Double(percent)), "status": manager.status(a[0]).rawValue]
+            if dev == nil { reply["note"] = "no connected device has that UID or name; saved as a UID for later" }
+            return reply
         case "unroute":
             let bundle = try req.arg(0)
             try manager.deleteRule(bundle)
@@ -76,7 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "browsers":
             // `browsers` lists guarded browsers; `browsers route-all <bundleID> on|off` opts one in or out.
             if req.args.first == "route-all" {
-                let id = try req.arg(1), on = try req.arg(2) == "on"
+                let id = try req.arg(1), flag = try req.arg(2)
+                guard flag == "on" || flag == "off" else { throw ControlError("route-all takes on or off") }
+                let on = flag == "on"
                 guard ChromeGuard.isGuardedBrowser(id) else { throw ControlError("\(id) isn't a guarded browser") }
                 var set = Set(settings.routeAllBrowsers.filter { $0.lowercased() != id.lowercased() })
                 if on { set.insert(id) }
