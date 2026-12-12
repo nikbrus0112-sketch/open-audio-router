@@ -7,7 +7,9 @@ let package = Package(
     targets: [
         .target(name: "OARCore"),
         .target(name: "OARBridge"),
-        .executableTarget(name: "OpenAudioRouter", dependencies: ["OARCore", "OARBridge"]),
+        .target(name: "OARUI", dependencies: ["OARCore"]),
+        .executableTarget(name: "OpenAudioRouter", dependencies: ["OARCore", "OARBridge", "OARUI"]),
+        .executableTarget(name: "oar-snapshots", dependencies: ["OARCore", "OARUI"]),
         .executableTarget(name: "oarctl", dependencies: ["OARBridge"]),
         .testTarget(name: "OARCoreTests", dependencies: ["OARCore"]),
     ],

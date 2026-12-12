@@ -1,5 +1,6 @@
 import AppKit
 import OARBridge
+import OARUI
 import SwiftUI
 
 let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -44,20 +45,5 @@ struct OpenAudioRouterApp: App {
             PlaceholderPanel()
         }
         .menuBarExtraStyle(.window)
-    }
-}
-
-struct PlaceholderPanel: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Open Audio Router").font(.headline)
-            Text("Routing controls arrive in the next update.")
-                .font(.callout).foregroundStyle(.secondary)
-            Divider()
-            Button("Quit Open Audio Router") { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
-        }
-        .padding(14)
-        .frame(width: 340, alignment: .leading)
     }
 }

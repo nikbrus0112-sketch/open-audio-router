@@ -34,3 +34,22 @@ jobs:
           name: screens
           path: test/screens/
           if-no-files-found: ignore
+
+  mac:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build
+      - run: swift test
+      - name: SwiftUI snapshots
+        run: scripts/screens.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screens
+          path: mac/build/screens/
+          if-no-files-found: ignore
