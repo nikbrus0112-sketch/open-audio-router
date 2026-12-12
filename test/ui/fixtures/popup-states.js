@@ -67,4 +67,9 @@ export default {
     ...base,
     rows: [active({ tabId: 1, host: null, title: 'Extensions', mode: 'unroutable', canCapture: false, canBoost: false })],
   },
+  'mac-routes-all': {
+    ...base,
+    allRouted: true,
+    rows: [active({ tabId: 1, host: 'youtube.com', title: 'Live concert – YouTube', audible: true, mode: 'remembered', label: 'AirPods Pro', status: 'ok' })],
+  },
 };

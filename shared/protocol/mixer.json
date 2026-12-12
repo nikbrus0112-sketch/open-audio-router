@@ -1,0 +1,10 @@
+{
+  "type": "mixer",
+  "activeTabId": 12,
+  "allRouted": false,
+  "devices": [{ "deviceId": "a1", "label": "MacBook Air Speakers" }, { "deviceId": "b2", "label": "AirPods Pro" }],
+  "rows": [
+    { "tabId": 12, "title": "Live concert – YouTube", "host": "youtube.com", "isActive": true, "audible": true, "mode": "remembered", "label": "AirPods Pro", "missing": false, "percent": 100, "status": "ok", "canCapture": false, "canBoost": false },
+    { "tabId": 7, "title": "Jazz FM", "host": "radio.example", "isActive": false, "audible": true, "mode": "captured", "label": "MacBook Air Speakers", "missing": false, "percent": 150, "status": null, "canCapture": false, "canBoost": true }
+  ]
+}

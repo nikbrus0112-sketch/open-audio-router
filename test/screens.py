@@ -51,7 +51,7 @@ def motion_checks(page, name, check):
     AGG["names"].append(not bad)
     check(f"{name}: every control has a name", not bad, ", ".join(bad))
 
-POPUP_STATES = ["empty", "one-remembered", "captured-boosted", "six-tabs", "needs-permission", "device-missing", "unroutable"]
+POPUP_STATES = ["empty", "one-remembered", "captured-boosted", "six-tabs", "needs-permission", "device-missing", "unroutable", "mac-routes-all"]
 
 def popup_checks(page, name, check):
     motion_checks(page, name, check)

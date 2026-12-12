@@ -30,11 +30,24 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(FIXT
 threading.Thread(target=server.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{server.server_address[1]}"
 
+EXT_ID = "dfjogmehimmddiedhjdmpeapcabippbg"  # fixed by manifest.json's "key"
 profile = tempfile.mkdtemp(prefix="oar-smoke-")
+# Fake Mac-app host (stage 17.1). Chromium looks for per-user hosts in <user-data-dir>/NativeMessagingHosts.
+host_log = os.path.join(profile, "fake-host.log")
+os.makedirs(os.path.join(profile, "NativeMessagingHosts"))
+with open(os.path.join(profile, "NativeMessagingHosts", "com.openaudiorouter.bridge.json"), "w") as f:
+    json.dump({"name": "com.openaudiorouter.bridge", "description": "smoke fake host", "type": "stdio",
+               "path": str(FIXTURES / "fake_host.py"), "allowed_origins": [f"chrome-extension://{EXT_ID}/"]}, f)
+def host_messages():
+    try:
+        return [json.loads(l) for l in open(host_log)]
+    except FileNotFoundError:
+        return []
 with sync_playwright() as p:
     ctx = p.chromium.launch_persistent_context(
         profile,
         executable_path=CHROME,
+        env={**os.environ, "OAR_FAKE_HOST_LOG": host_log, "OAR_FAKE_HOST_LABEL": "Fake Audio Output 2"},
         headless=False,
         args=[
             "--headless=new",
@@ -383,9 +396,53 @@ with sync_playwright() as p:
     res = off({"type": "levels"})
     check("levels: cleared on stop", bool(res and res.get("ok")) and str(TID) not in res.get("levels", {}), json.dumps(res))
 
+    # Mac app bridge (stage 17.1) against the fake native host
+    check("extension ID is the stable one from the manifest key", ext_id == EXT_ID, ext_id)
+    msgs = host_messages()
+    start = next((m["at"] for m in msgs if m.get("event") == "start"), None)
+    first_mixer = next((m["at"] for m in msgs if m.get("msg", {}).get("type") == "mixer"), None)
+    check("bridge: mixer pushed", start is not None and first_mixer is not None and first_mixer - start <= 1.0,
+          f"first mixer {first_mixer - start:.3f} s after the host started" if start and first_mixer else f"{len(msgs)} host log lines")
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+    bt = ctx.new_page(); watch(bt, "bridge-test")
+    bt.goto(f"{base}/page.html?bridge"); bt.wait_for_load_state("load")
+    bt.evaluate("document.title = 'bridge-test'")
+    reply, rule = None, None
+    for _ in range(40):
+        reply = next((m["msg"] for m in host_messages() if m.get("msg", {}).get("id") == 1), None)
+        rule = sw.evaluate("() => chrome.storage.local.get('siteRules').then(r => (r.siteRules || {})['127.0.0.1'] || null)")
+        if reply and rule:
+            break
+        time.sleep(0.25)
+    check("bridge: command handled", bool(reply and reply.get("ok")) and bool(rule) and rule.get("label") == "Fake Audio Output 2",
+          f"reply={json.dumps(reply)} rule={json.dumps(rule)}")
+    bt.close()
+    sw.evaluate("() => chrome.storage.local.set({ siteRules: {} })")
+
     real_errors = [e for e in errors if "favicon" not in e]
     check("no console/page errors", not real_errors, "; ".join(real_errors[:5]))
     ctx.close()
+
+    # Same extension loaded from another folder with no native host installed:
+    # same ID (manifest key), and the bridge stays quiet.
+    copy = tempfile.mkdtemp(prefix="oar-copy-")
+    shutil.copytree(ROOT, os.path.join(copy, "ext"), ignore=shutil.ignore_patterns(".git", "mac", "dist", "node_modules", "test", "__pycache__"))
+    profile2 = tempfile.mkdtemp(prefix="oar-smoke2-")
+    ctx2 = p.chromium.launch_persistent_context(profile2, executable_path=CHROME, headless=False, args=[
+        "--headless=new", f"--disable-extensions-except={copy}/ext", f"--load-extension={copy}/ext", "--mute-audio"])
+    errors2 = []
+    ctx2.on("weberror", lambda e: errors2.append(str(e.error)))
+    sw2 = ctx2.service_workers[0] if ctx2.service_workers else ctx2.wait_for_event("serviceworker", timeout=15000)
+    check("extension ID is stable across folders", sw2.url.split("/")[2] == EXT_ID, sw2.url)
+    st = None
+    for _ in range(20):
+        st = sw2.evaluate("() => ({ status: self.__oarBridge.status, lastError: self.__oarBridge.lastError })")
+        if st["status"] != "connected":
+            break
+        time.sleep(0.25)
+    check("bridge: silent without host", st["status"] == "no-host" and not errors2, f"{json.dumps(st)} errors={errors2}")
+    ctx2.close()
+    shutil.rmtree(copy, ignore_errors=True); shutil.rmtree(profile2, ignore_errors=True)
 
 server.shutdown()
 shutil.rmtree(profile, ignore_errors=True)

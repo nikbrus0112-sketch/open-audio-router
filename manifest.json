@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "Open Audio Router",
   "version": "0.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAixp4tv1m3ntwOzPrrcaiSo4zQy60SXL3D2K7VhrWALsYPkoRyxaCMqqIl/jQKBFiijDMUGR1ancaEr6TQYoEehcWk9r00Cx3HwyOsXI/EalgCUsV0X69/tBatw3i4XPTgIGf0yWUGUAyzJt+Q6vVm92hbkbrEIgZ7Ffa7PLPELTsMvyk4BZpE9BmgLvjPCkKSMeMr4zOP7SpCKD+oC8jBU7F5HFGcp/w72IIOxCU9uWWJuCDTxQztxKT+BqJ1SELUyCsvk35qsno55SleveL5XBrlrmEtj7F2ibSISmMeLZPfFwgkXDF9IBs2l0pSbF6//CFWjnJ6OS4jSJzMtTE+wIDAQAB",
   "description": "Send any tab's audio to any speaker or headset. Per-site memory, capture mode, volume boost. Free and open source.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -10,7 +11,7 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["tabCapture", "offscreen", "storage", "tabs", "scripting", "activeTab"],
+  "permissions": ["tabCapture", "offscreen", "storage", "tabs", "scripting", "activeTab", "nativeMessaging"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "src/background.js",

@@ -152,6 +152,7 @@ function connect() {
   port.onMessage.addListener((m) => {
     if (!m || m.type !== 'mixer') return;
     state.rows = m.rows || [];
+    state.allRouted = !!m.allRouted;
     for (const r of state.rows) if (pendingPercent.has(r.tabId)) r.percent = pendingPercent.get(r.tabId);
     portDevices = m.devices || [];
     syncRemember();

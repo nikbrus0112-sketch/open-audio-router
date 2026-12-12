@@ -4,6 +4,7 @@ import { hostFromUrl, getRule, setRule, normalizeHost } from './lib/rules.js';
 import { nextLabel, displayName } from './lib/devices.js';
 import { clampPercent, DEFAULT_PERCENT } from './lib/volume.js';
 import { buildRows, RECENT_MS } from './lib/mixer.js';
+import { createBridge } from './bridge.js';
 
 const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
 
@@ -198,7 +199,7 @@ async function getMixerState(activeTabId) {
     getForced(),
     getSiteStatus(),
     getCachedDevices(),
-    chrome.storage.session.get('recent'),
+    chrome.storage.session.get(['recent', 'allRouted']),
   ]);
   const recent = stored.recent || {};
   const now = Date.now();
@@ -207,7 +208,7 @@ async function getMixerState(activeTabId) {
   const expiries = rows
     .filter((r) => !r.isActive && !r.audible && r.mode !== 'captured' && recent[r.tabId])
     .map((r) => recent[r.tabId] + RECENT_MS - now);
-  return { state: { activeTabId, rows, devices }, nextExpiry: expiries.length ? Math.max(0, Math.min(...expiries)) : null };
+  return { state: { activeTabId, rows, devices, allRouted: !!stored.allRouted }, nextExpiry: expiries.length ? Math.max(0, Math.min(...expiries)) : null };
 }
 
 // port -> { tabId (undefined until the popup says hello), seq, posted }
@@ -234,10 +235,11 @@ async function pushMixer(port) {
 // sent at most 100 ms after the first change (a steady stream can't postpone it).
 let pushTimer = null;
 function schedulePush() {
-  if (!mixerPorts.size || pushTimer) return;
+  if ((!mixerPorts.size && !bridge.connected()) || pushTimer) return;
   pushTimer = setTimeout(() => {
     pushTimer = null;
     mixerPorts.forEach((_, port) => pushMixer(port));
+    bridge.push();
   }, 100);
 }
 
@@ -260,7 +262,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if ('audible' in info || 'title' in info || 'url' in info) schedulePush();
 });
 chrome.storage.onChanged.addListener((changes) => {
-  if (['siteRules', 'forced', 'siteStatus', 'devices', 'recent'].some((k) => k in changes)) schedulePush();
+  if (['siteRules', 'forced', 'siteStatus', 'devices', 'recent', 'allRouted'].some((k) => k in changes)) schedulePush();
 });
 
 // Capture actions for one tab run one at a time: a second start while the first
@@ -323,6 +325,47 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     );
   return true;
 });
+
+// ---------- Mac app bridge (native messaging) ----------
+async function requireCaptured(tabId) {
+  if (!(await getForced())[tabId]) {
+    throw Object.assign(new Error('Capture this tab in Chrome first (click the extension or press ⌥⇧R)'), { code: 'not-captured' });
+  }
+}
+const bridge = createBridge({
+  connectNative: (name) => chrome.runtime.connectNative(name),
+  lastError: () => chrome.runtime.lastError,
+  hello: { version: chrome.runtime.getManifest().version, extensionId: chrome.runtime.id },
+  setInterval: (f, ms) => setInterval(f, ms),
+  clearInterval: (t) => clearInterval(t),
+  async getState() {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    return (await getMixerState(tab ? tab.id : null)).state;
+  },
+  async getLevels() {
+    if (!Object.keys(await getForced()).length) return {};
+    const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'levels' });
+    return (res && res.ok && res.levels) || {};
+  },
+  handlers: {
+    setSiteDevice: async (m) => {
+      const r = (await setSiteDevice(m.tabId, m.label)) || {};
+      return { status: r.status || 'unknown', label: r.label ?? m.label };
+    },
+    setForceDevice: (m) => serial(m.tabId, async () => { await requireCaptured(m.tabId); await setForceDevice(m.tabId, m.label); }),
+    setVolume: (m) => serial(m.tabId, async () => { await requireCaptured(m.tabId); await setVolume(m.tabId, m.percent); }),
+    activateTab: async (m) => {
+      const tab = await chrome.tabs.update(m.tabId, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+    },
+    allRouted: (m) => chrome.storage.session.set({ allRouted: m.on }),
+  },
+});
+self.__oarBridge = bridge; // inspected by the smoke test
+bridge.connect();
+// The active tab decides which row is "this tab" in the Mac app's list.
+chrome.tabs.onActivated.addListener(() => schedulePush());
+chrome.windows.onFocusChanged.addListener(() => schedulePush());
 
 // ---------- keyboard shortcuts ----------
 chrome.commands.onCommand.addListener(async (command, tab) => {

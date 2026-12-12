@@ -108,6 +108,9 @@ function build(root, handlers) {
   ui.setupBtn = h('button', { class: 'btn', text: 'Set up', onclick: () => call('onSetup') });
   ui.banner = h('div', { class: 'banner', hidden: true }, icon('warning'), h('span', { class: 'banner-text', text: 'Device names are hidden until you allow it once.' }), ui.setupBtn);
 
+  ui.routedBanner = h('div', { class: 'banner banner-info', hidden: true, role: 'status' }, icon('info'),
+    h('span', { class: 'banner-text', text: 'All of Chrome is routed by the Mac app, so device choices here don’t apply right now.' }));
+
   // This tab
   const c = (ui.card = { row: null });
   c.host = h('strong', { class: 'tab-host' });
@@ -148,7 +151,7 @@ function build(root, handlers) {
   const playing = h('section', { class: 'playing-now' }, h('h2', { class: 'section-title', text: 'Playing now' }), ui.scroll);
 
   ui.foot = h('footer', { class: 'popup-foot' });
-  root.replaceChildren(header, ui.banner, c.el, playing, ui.foot);
+  root.replaceChildren(header, ui.banner, ui.routedBanner, c.el, playing, ui.foot);
   ui.call = call;
   return ui;
 }
@@ -276,6 +279,7 @@ export function render(root, state, handlers = {}) {
   if (!ui) views.set(root, (ui = build(root, handlers)));
   const rows = state.rows || [];
   ui.banner.hidden = !state.labelsHidden;
+  ui.routedBanner.hidden = !state.allRouted;
   updateCard(ui.card, rows.find((r) => r.isActive) || null, state);
   updateList(ui, rows.filter((r) => !r.isActive), state);
   updateFooter(ui, state.shortcuts || DEFAULT_SHORTCUTS);

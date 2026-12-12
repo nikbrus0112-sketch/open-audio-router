@@ -427,6 +427,12 @@ kbd,
   flex: 1;
   min-width: 0;
 }
+.banner-info {
+  background: var(--accent-soft);
+}
+.banner-info > .icon {
+  color: var(--accent);
+}
 
 /* ---------- empty state ---------- */
 .empty {
