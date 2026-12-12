@@ -6,13 +6,15 @@ let package = Package(
     platforms: [.macOS("14.2")], // Core Audio process taps
     targets: [
         .target(name: "OARCore"),
+        .target(name: "OARAudio", dependencies: ["OARCore"]),
         .target(name: "OARBridge"),
         .target(name: "OARUI", dependencies: ["OARCore"]),
-        .executableTarget(name: "OpenAudioRouter", dependencies: ["OARCore", "OARBridge", "OARUI"]),
+        .executableTarget(name: "OpenAudioRouter", dependencies: ["OARCore", "OARAudio", "OARBridge", "OARUI"]),
         .executableTarget(name: "oar-snapshots", dependencies: ["OARCore", "OARUI"]),
         .executableTarget(name: "oarctl", dependencies: ["OARBridge"]),
         .executableTarget(name: "oar-capture-probe"),
         .testTarget(name: "OARCoreTests", dependencies: ["OARCore"]),
+        .testTarget(name: "OARAudioTests", dependencies: ["OARAudio"]),
     ],
     swiftLanguageModes: [.v5]
 )

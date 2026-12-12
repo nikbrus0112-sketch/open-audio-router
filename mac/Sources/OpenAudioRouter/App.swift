@@ -1,4 +1,5 @@
 import AppKit
+import OARAudio
 import OARBridge
 import OARUI
 import SwiftUI
@@ -7,6 +8,7 @@ let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionS
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
+    var devices: DeviceMonitor!
 
     func applicationWillFinishLaunching(_ note: Notification) {
         // Single instance: a second launch quits before touching the socket.
@@ -18,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        devices = DeviceMonitor()
         control.handler = { [unowned self] req in try self.command(req) }
         do { try control.start() } catch { NSLog("control socket: \(error)") }
     }
@@ -30,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "quit":
             DispatchQueue.main.async { NSApp.terminate(nil) } // reply first
             return "bye"
+        case "devices": return try jsonObject(devices.devices)
         case "state": return ["version": appVersion, "pid": Int(ProcessInfo.processInfo.processIdentifier)]
         default: throw ControlError("unknown command: \(req.cmd)")
         }
@@ -46,4 +50,9 @@ struct OpenAudioRouterApp: App {
         }
         .menuBarExtraStyle(.window)
     }
+}
+
+/// Encodes a Codable value into JSONSerialization-friendly objects for control replies.
+func jsonObject<T: Encodable>(_ value: T) throws -> Any {
+    try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: [.fragmentsAllowed])
 }
