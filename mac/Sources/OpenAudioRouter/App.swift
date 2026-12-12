@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var devices: DeviceMonitor!
     var processes: ProcessMonitor!
     var manager: RouteManager!
+    var settings = AppSettings.load()
 
     func applicationWillFinishLaunching(_ note: Notification) {
         ignoreSIGPIPE()
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         devices = DeviceMonitor()
         processes = ProcessMonitor()
         manager = RouteManager(store: RuleStore(), devices: devices, processes: processes)
+        manager.routeAllBrowsers = Set(settings.routeAllBrowsers)
         devices.onChange = { [unowned self] in manager.reconcile() }
         processes.onChange = { [unowned self] in manager.reconcile() }
         manager.reconcile()
@@ -71,11 +73,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let bundle = try req.arg(0)
             try manager.deleteRule(bundle)
             return "unrouted \(bundle)"
+        case "browsers":
+            // `browsers` lists guarded browsers; `browsers route-all <bundleID> on|off` opts one in or out.
+            if req.args.first == "route-all" {
+                let id = try req.arg(1), on = try req.arg(2) == "on"
+                guard ChromeGuard.isGuardedBrowser(id) else { throw ControlError("\(id) isn't a guarded browser") }
+                var set = Set(settings.routeAllBrowsers.filter { $0.lowercased() != id.lowercased() })
+                if on { set.insert(id) }
+                settings.routeAllBrowsers = set.sorted()
+                try settings.save()
+                manager.routeAllBrowsers = set
+            }
+            return ["guarded": ChromeGuard.browsers.keys.sorted(), "routeAll": settings.routeAllBrowsers]
         case "rules":
             return try jsonObject(manager.store.rules.values.sorted { $0.bundleID < $1.bundleID })
         case "levels":
             return manager.routes.mapValues { r -> [String: Any] in
-                ["rms": Double(r.level.rms), "peak": Double(r.level.peak), "percent": r.percent, "deviceUID": r.deviceUID, "debug": r.debug]
+                ["rms": Double(r.level.rms), "peak": Double(r.level.peak), "percent": r.percent, "deviceUID": r.deviceUID,
+                 "debug": (r as? AppRouter)?.debug ?? [:]]
             }
         case "aggregates":
             return DeviceMonitor.scan(includeOurs: true).filter { $0.uid.hasPrefix(aggregateUIDPrefix) }.map(\.name)

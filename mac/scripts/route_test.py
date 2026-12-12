@@ -2,7 +2,7 @@
 Silent: the sound source is oar-tone playing into BlackHole, and routes target
 BlackHole too. With the original muted by the tap, BlackHole carries only the
 routed copy, so its level must match the route's gain (a leak would add the original).
-Usage: route_test.py basic|rules"""
+Usage: route_test.py basic|rules|all"""
 import json, os, subprocess, sys, time
 MAC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OARCTL, TONE = f"{MAC}/build/oarctl", f"{MAC}/build/oar-tone"
@@ -106,6 +106,6 @@ def rules():
     oar("rule", "delete", APP)
 
 if __name__ == "__main__":
-    {"basic": basic, "rules": rules}[sys.argv[1] if len(sys.argv) > 1 else "basic"]()
+    {"basic": basic, "rules": rules, "all": lambda: (basic(), rules())}[sys.argv[1] if len(sys.argv) > 1 else "basic"]()
     print("ROUTE TEST " + ("FAIL" if failures else "PASS"))
     sys.exit(1 if failures else 0)

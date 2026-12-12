@@ -11,27 +11,52 @@ public enum RouteStatus: String, Codable, Sendable {
     case failed         // Core Audio refused (see `errors`)
 }
 
+/// What RouteManager needs from its inputs; the monitors and AppRouter provide them,
+/// and tests substitute fakes (no Core Audio).
+public protocol DeviceLookup: AnyObject { func device(uid: String) -> AudioDevice? }
+public protocol AppLookup: AnyObject { func app(_ bundleID: String) -> AudioApp? }
+public protocol Route: AnyObject {
+    var deviceUID: String { get }
+    var processObjectIDs: [AudioObjectID] { get }
+    var percent: Int { get }
+    var level: (rms: Float, peak: Float) { get }
+    func setDevice(_ uid: String) throws
+    func setProcesses(_ ids: [AudioObjectID]) throws
+    func setGain(_ percent: Int)
+    func stop()
+}
+extension DeviceMonitor: DeviceLookup {}
+extension ProcessMonitor: AppLookup {}
+extension AppRouter: Route {}
+
 /// Keeps live routes in line with saved rules, running apps and connected devices.
 public final class RouteManager {
+    public typealias Factory = (_ bundleID: String, _ ids: [AudioObjectID], _ deviceUID: String, _ percent: Int) throws -> Route
     public let store: RuleStore
-    let devices: DeviceMonitor
-    let processes: ProcessMonitor
-    public private(set) var routes: [String: AppRouter] = [:]
+    let devices: DeviceLookup
+    let processes: AppLookup
+    let makeRoute: Factory
+    public private(set) var routes: [String: Route] = [:]
     public private(set) var errors: [String: String] = [:]
     /// Called after every reconcile that changed something (main queue).
     public var onChange: (() -> Void)?
-    /// Whether an app may be routed natively (16.3's browser guard plugs in here).
-    public var mayRoute: (String) -> Bool = { _ in true }
+    /// Browsers the user opted into native routing ("Route all of Chrome").
+    public var routeAllBrowsers: Set<String> = [] { didSet { reconcile() } }
 
-    public init(store: RuleStore, devices: DeviceMonitor, processes: ProcessMonitor) {
+    public init(store: RuleStore, devices: DeviceLookup, processes: AppLookup,
+                makeRoute: @escaping Factory = { try AppRouter(bundleID: $0, processObjectIDs: $1, deviceUID: $2, percent: $3) }) {
         self.store = store
         self.devices = devices
         self.processes = processes
+        self.makeRoute = makeRoute
     }
 
+    /// Browsers with per-tab control are only routed natively when opted in.
+    public func mayRoute(_ bundleID: String) -> Bool { ChromeGuard.mayRoute(bundleID, optedIn: routeAllBrowsers) }
+
     public func status(_ bundleID: String) -> RouteStatus {
-        guard let rule = store.rules[bundleID] else { return .none }
         if !mayRoute(bundleID) { return .guarded }
+        guard let rule = store.rules[bundleID] else { return .none }
         if routes[bundleID] != nil { return .active }
         if devices.device(uid: rule.deviceUID) == nil { return .deviceMissing }
         if errors[bundleID] != nil { return .failed }
@@ -76,8 +101,7 @@ public final class RouteManager {
                     if r.percent != rule.percent { r.setGain(rule.percent); changed = true }
                 } else if app.playing, errors[bundle] == nil {
                     // A route stays up while the app is paused; it starts on the first sound.
-                    routes[bundle] = try AppRouter(bundleID: bundle, processObjectIDs: app.processObjectIDs,
-                                                   deviceUID: rule.deviceUID, percent: rule.percent)
+                    routes[bundle] = try makeRoute(bundle, app.processObjectIDs, rule.deviceUID, rule.percent)
                     changed = true
                 }
             } catch {
