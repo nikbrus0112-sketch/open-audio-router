@@ -48,7 +48,8 @@ public struct SocketError: Error, CustomStringConvertible {
 
 /// Serialises a reply, refusing values JSONSerialization would raise on (NaN, ±inf).
 public func encodeLine(_ object: Any) -> Data? {
-    guard JSONSerialization.isValidJSONObject(object) || object is String || object is NSNumber || object is NSNull,
+    // Validate scalars by wrapping them: a bare NaN/inf would raise inside data(withJSONObject:).
+    guard JSONSerialization.isValidJSONObject(object) || JSONSerialization.isValidJSONObject([object]),
           var d = try? JSONSerialization.data(withJSONObject: object, options: [.fragmentsAllowed]) else { return nil }
     d.append(0x0A)
     return d

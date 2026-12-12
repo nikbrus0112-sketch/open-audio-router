@@ -15,8 +15,11 @@ public final class ProcessMonitor {
     var workspaceObserver: NSObjectProtocol?
     let selfPID = ProcessInfo.processInfo.processIdentifier
 
+    let listening: Bool
+
     public init(listen: Bool = true) {
-        refresh(notify: false)
+        listening = listen
+        defer { refresh(notify: false) } // after the listeners exist, so running apps get per-process listeners too
         guard listen else { return }
         listToken = CA.listen(CA.system, kAudioHardwarePropertyProcessObjectList) { [weak self] in self?.refresh() }
         // A helper started before its app finished launching may regroup once the app appears.
@@ -35,7 +38,7 @@ public final class ProcessMonitor {
     public func refresh(notify: Bool = true) {
         let ids = CA.array(CA.system, kAudioHardwarePropertyProcessObjectList, of: AudioObjectID.self)
         // Per-process "is producing output" listeners: add for new objects, drop for gone ones.
-        if listToken != nil {
+        if listening {
             for id in ids where runningTokens[id] == nil {
                 runningTokens[id] = CA.listen(id, kAudioProcessPropertyIsRunningOutput) { [weak self] in self?.refresh() }
             }

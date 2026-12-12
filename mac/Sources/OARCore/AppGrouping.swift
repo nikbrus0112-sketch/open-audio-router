@@ -32,6 +32,11 @@ public enum AppGrouping {
         "com.apple.webkit.networking": "com.apple.Safari",
     ]
 
+    /// Index of the first dotted component that is "helper" (any case).
+    static func helperIndex(_ bundleID: String) -> Int? {
+        bundleID.split(separator: ".").firstIndex { $0.lowercased() == "helper" }
+    }
+
     /// `runningApps`: bundle ID → display name of regular apps currently running.
     public static func key(for p: AudioProcessInfo, runningApps: [String: String]) -> String {
         let lower = p.bundleID.lowercased()
@@ -40,13 +45,13 @@ public enum AppGrouping {
             // Longest running app whose bundle ID is a dotted prefix: com.google.Chrome.helper → com.google.Chrome.
             // Helpers are running applications too; they're never a group's target.
             let match = runningApps.keys
-                .filter { !$0.lowercased().contains(".helper") }
+                .filter { helperIndex($0) == nil }
                 .filter { lower == $0.lowercased() || lower.hasPrefix($0.lowercased() + ".") }
                 .max { $0.count < $1.count }
             if let match { return match }
             // Main app not running (or not a regular app): strip a ".helper…" tail.
-            if let r = lower.range(of: ".helper") {
-                return String(p.bundleID[..<p.bundleID.index(p.bundleID.startIndex, offsetBy: lower.distance(from: lower.startIndex, to: r.lowerBound))])
+            if let i = helperIndex(p.bundleID), i > 0 {
+                return p.bundleID.split(separator: ".").prefix(i).joined(separator: ".")
             }
         }
         if !p.parentBundleID.isEmpty { return p.parentBundleID }

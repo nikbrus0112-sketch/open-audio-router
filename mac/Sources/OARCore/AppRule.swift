@@ -51,13 +51,15 @@ public final class RuleStore {
             // Entries are decoded one by one, so a single bad entry doesn't cost the others.
             let raw = try JSONSerialization.jsonObject(with: data) as? [Any] ?? { throw CocoaError(.fileReadCorruptFile) }()
             let list = raw.compactMap { item -> AppRule? in
-                guard let d = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+                // data(withJSONObject:) raises (uncatchable) on non-container values, so check first.
+                guard let dict = item as? [String: Any], let d = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
                 return try? JSONDecoder().decode(AppRule.self, from: d)
             }
             rules = Dictionary(list.map { ($0.bundleID, $0) }, uniquingKeysWith: { _, b in b })
         } catch {
             let stamp = Int(Date().timeIntervalSince1970)
-            try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(stamp)"))
+            do { try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(stamp)")) }
+            catch { readError = error } // couldn't keep a backup: don't overwrite it either
         }
     }
 

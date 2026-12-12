@@ -115,7 +115,7 @@ func sine(_ amp: Float, _ n: Int = 4800) -> [Float] {
     defer { try? FileManager.default.removeItem(at: dir) }
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent("rules.json")
-    try Data(#"[{"bundleID":"a","deviceUID":"u"},{"bundleID":"b"},{"bundleID":"c","deviceUID":"v","percent":999}]"#.utf8).write(to: url)
+    try Data(#"[{"bundleID":"a","deviceUID":"u"},1,null,"x",{"bundleID":"b"},{"bundleID":"c","deviceUID":"v","percent":999}]"#.utf8).write(to: url)
     let s = RuleStore(url: url)
     #expect(s.rules.keys.sorted() == ["a", "c"])
     #expect(s.rules["a"]?.percent == 100 && s.rules["a"]?.deviceName == "")

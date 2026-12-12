@@ -10,6 +10,7 @@ let running = [
     "com.hnc.Discord": "Discord",
     "com.tinyspeck.slackmacgap": "Slack",
     "com.spotify.client": "Spotify",
+    "com.helperbird.App": "Helperbird",
     "com.google.Chrome.helper": "Google Chrome Helper (Aperitif)", // helpers show up as running apps too
 ]
 
@@ -30,6 +31,7 @@ func proc(_ id: UInt32, _ bundle: String, exe: String = "x", parent: String = ""
     ("com.tinyspeck.slackmacgap.helper", "com.tinyspeck.slackmacgap"),
     ("com.spotify.client.helper", "com.spotify.client"),
     ("com.google.Chromecast.thing", "com.google.Chromecast.thing"), // prefix needs a dot boundary
+    ("com.helperbird.App", "com.helperbird.App"), // "helper" only counts as a whole component
 ])
 func groupKey(bundle: String, expected: String) {
     #expect(AppGrouping.key(for: proc(1, bundle), runningApps: running) == expected)

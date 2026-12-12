@@ -42,6 +42,9 @@ func echoServer(_ path: String) throws -> LineServer {
     #expect(encodeLine(["level": -Double.infinity]) == nil)
     #expect(encodeLine(["level": 0.5]) != nil)
     #expect(encodeLine("pong") != nil)
+    #expect(encodeLine(Double.nan) == nil)
+    #expect(encodeLine(Double.infinity) == nil)
+    #expect(encodeLine(0.25) != nil)
 }
 
 @Test func instanceLockIsExclusive() {

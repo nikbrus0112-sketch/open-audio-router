@@ -12,8 +12,11 @@ let seconds = a.count > 1 ? Double(a[1]) ?? 10 : 10
 let amp = Float(a.count > 2 ? Double(a[2]) ?? 0.1 : 0.1)
 let want = a.count > 3 ? a[3] : "BlackHole 2ch"
 
-guard let dev = DeviceMonitor.scan(includeOurs: false).first(where: { $0.name.contains(want) }) else {
-    FileHandle.standardError.write(Data("oar-tone: no output device matching \"\(want)\"; not playing\n".utf8))
+// Exactly one virtual device with that exact name; a Multi-Output device that includes
+// BlackHole (and the speakers) must never be picked.
+let matches = DeviceMonitor.scan(includeOurs: false).filter { $0.name == want && $0.transport == "virtual" }
+guard matches.count == 1, let dev = matches.first else {
+    FileHandle.standardError.write(Data("oar-tone: need exactly one virtual output device named \"\(want)\" (found \(matches.count)); not playing\n".utf8))
     exit(2)
 }
 let engine = AVAudioEngine()
