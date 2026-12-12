@@ -1,6 +1,7 @@
 import AppKit
 import OARAudio
 import OARBridge
+import OARCore
 import OARUI
 import SwiftUI
 
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
     var devices: DeviceMonitor!
     var processes: ProcessMonitor!
+    var routes: [String: AppRouter] = [:]
 
     func applicationWillFinishLaunching(_ note: Notification) {
         ignoreSIGPIPE()
@@ -24,7 +26,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try control.start() } catch { NSLog("control socket: \(error)") }
     }
 
-    func applicationWillTerminate(_ note: Notification) { control.stop() }
+    func applicationWillTerminate(_ note: Notification) {
+        routes.values.forEach { $0.stop() }
+        control.stop()
+    }
+
+    /// A device by UID, or by name (normalized match, as Chrome labels are matched).
+    func resolveDevice(_ s: String) throws -> AudioDevice {
+        devices.refresh()
+        if let d = devices.device(uid: s) { return d }
+        if let i = DeviceNameMatcher.find(s, in: devices.devices.map(\.name)) { return devices.devices[i] }
+        throw ControlError("no output device \(s)")
+    }
 
     func command(_ req: ControlRequest) throws -> Any? {
         switch req.cmd {
@@ -36,6 +49,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "apps":
             processes.refresh()
             return try jsonObject(processes.apps)
+        case "route":
+            let bundle = try req.arg(0), dev = try resolveDevice(try req.arg(1))
+            let percent = Int(req.args.count > 2 ? req.args[2] : "100") ?? 100
+            processes.refresh()
+            guard let app = processes.app(bundle) else { throw ControlError("\(bundle) isn't playing audio") }
+            if let r = routes[bundle] {
+                try r.setProcesses(app.processObjectIDs)
+                try r.setDevice(dev.uid)
+                r.setGain(percent)
+            } else {
+                routes[bundle] = try AppRouter(bundleID: bundle, processObjectIDs: app.processObjectIDs, deviceUID: dev.uid, percent: percent)
+            }
+            return ["bundleID": bundle, "device": dev.name, "percent": routes[bundle]!.percent]
+        case "unroute":
+            let bundle = try req.arg(0)
+            routes.removeValue(forKey: bundle)?.stop()
+            return "unrouted \(bundle)"
+        case "levels":
+            return routes.mapValues { r -> [String: Any] in
+                ["rms": Double(r.level.rms), "peak": Double(r.level.peak), "percent": r.percent, "deviceUID": r.deviceUID, "debug": r.debug]
+            }
+        case "aggregates":
+            return DeviceMonitor.scan(includeOurs: true).filter { $0.uid.hasPrefix(aggregateUIDPrefix) }.map(\.name)
         case "state": return ["version": appVersion, "pid": Int(ProcessInfo.processInfo.processIdentifier)]
         default: throw ControlError("unknown command: \(req.cmd)")
         }
