@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
     var devices: DeviceMonitor!
     var processes: ProcessMonitor!
-    var routes: [String: AppRouter] = [:]
+    var manager: RouteManager!
 
     func applicationWillFinishLaunching(_ note: Notification) {
         ignoreSIGPIPE()
@@ -22,12 +22,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         devices = DeviceMonitor()
         processes = ProcessMonitor()
+        manager = RouteManager(store: RuleStore(), devices: devices, processes: processes)
+        devices.onChange = { [unowned self] in manager.reconcile() }
+        processes.onChange = { [unowned self] in manager.reconcile() }
+        manager.reconcile()
         control.handler = { [unowned self] req in try self.command(req) }
         do { try control.start() } catch { NSLog("control socket: \(error)") }
     }
 
     func applicationWillTerminate(_ note: Notification) {
-        routes.values.forEach { $0.stop() }
+        manager.stopAll()
         control.stop()
     }
 
@@ -49,30 +53,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "apps":
             processes.refresh()
             return try jsonObject(processes.apps)
-        case "route":
-            let bundle = try req.arg(0), dev = try resolveDevice(try req.arg(1))
-            let percent = Int(req.args.count > 2 ? req.args[2] : "100") ?? 100
-            processes.refresh()
-            guard let app = processes.app(bundle) else { throw ControlError("\(bundle) isn't playing audio") }
-            if let r = routes[bundle] {
-                try r.setProcesses(app.processObjectIDs)
-                try r.setDevice(dev.uid)
-                r.setGain(percent)
-            } else {
-                routes[bundle] = try AppRouter(bundleID: bundle, processObjectIDs: app.processObjectIDs, deviceUID: dev.uid, percent: percent)
+        case "route", "rule":
+            // `route <bundle> <device> [percent]` and `rule set …` save a rule; it applies whenever the app plays.
+            let a = req.cmd == "rule" ? Array(req.args.dropFirst()) : req.args
+            if req.cmd == "rule", req.args.first == "delete" {
+                try manager.deleteRule(try req.arg(1)); return "deleted \(req.args[1])"
             }
-            return ["bundleID": bundle, "device": dev.name, "percent": routes[bundle]!.percent]
+            if req.cmd == "rule", req.args.first != "set" { throw ControlError("usage: rule set|delete …") }
+            guard a.count >= 2 else { throw ControlError("usage: \(req.cmd) <bundleID> <device UID or name> [percent]") }
+            let percent = Int(a.count > 2 ? a[2] : "100") ?? 100
+            // A UID that isn't connected is kept as is (it may be plugged in later).
+            let dev = try? resolveDevice(a[1])
+            processes.refresh()
+            try manager.setRule(AppRule(bundleID: a[0], deviceUID: dev?.uid ?? a[1], deviceName: dev?.name ?? "", percent: percent))
+            return ["bundleID": a[0], "device": dev?.name ?? a[1], "percent": Volume.clamp(Double(percent)), "status": manager.status(a[0]).rawValue]
         case "unroute":
             let bundle = try req.arg(0)
-            routes.removeValue(forKey: bundle)?.stop()
+            try manager.deleteRule(bundle)
             return "unrouted \(bundle)"
+        case "rules":
+            return try jsonObject(manager.store.rules.values.sorted { $0.bundleID < $1.bundleID })
         case "levels":
-            return routes.mapValues { r -> [String: Any] in
+            return manager.routes.mapValues { r -> [String: Any] in
                 ["rms": Double(r.level.rms), "peak": Double(r.level.peak), "percent": r.percent, "deviceUID": r.deviceUID, "debug": r.debug]
             }
         case "aggregates":
             return DeviceMonitor.scan(includeOurs: true).filter { $0.uid.hasPrefix(aggregateUIDPrefix) }.map(\.name)
-        case "state": return ["version": appVersion, "pid": Int(ProcessInfo.processInfo.processIdentifier)]
+        case "state":
+            processes.refresh()
+            let appRows: [[String: Any]] = processes.apps.map { app in
+                let rule = manager.store.rules[app.bundleID]
+                return ["bundleID": app.bundleID, "name": app.name, "playing": app.playing,
+                        "route": manager.status(app.bundleID).rawValue,
+                        "deviceUID": rule?.deviceUID ?? "", "percent": rule?.percent ?? Volume.defaultPercent]
+            }
+            let ruleRows: [[String: Any]] = manager.store.rules.values.sorted { $0.bundleID < $1.bundleID }.map {
+                ["bundleID": $0.bundleID, "deviceUID": $0.deviceUID, "deviceName": $0.deviceName, "percent": $0.percent,
+                 "route": manager.status($0.bundleID).rawValue, "error": manager.errors[$0.bundleID] ?? ""]
+            }
+            return ["version": appVersion, "pid": Int(ProcessInfo.processInfo.processIdentifier), "apps": appRows, "rules": ruleRows]
         default: throw ControlError("unknown command: \(req.cmd)")
         }
     }

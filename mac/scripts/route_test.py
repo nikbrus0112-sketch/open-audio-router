@@ -76,7 +76,36 @@ def basic():
         oar("unroute", APP, check_ok=False)
         p.terminate(); p.wait()
 
+def rule_status():
+    r = next((r for r in oar("state")["rules"] if r["bundleID"] == APP), None)
+    return r["route"] if r else None
+
+def rules():
+    bh = blackhole_uid()
+    oar("unroute", APP, check_ok=False)
+    oar("rule", "set", APP, bh, 100)
+    check("rule saved while silent", rule_status() == "waiting", rule_status())
+    t0 = time.time()
+    p = subprocess.Popen([TONE, "12"], stdout=subprocess.DEVNULL)
+    try:
+        active = wait_for(lambda: rule_status() == "active", 3)
+        dt = time.time() - t0
+        check("auto-apply", bool(active) and dt <= 1.0 and meter(4) > 0.05, f"active {dt:.2f} s after the tone started")
+        oar("rule", "set", APP, "missing-device", 100)
+        st = rule_status()
+        check("device missing fallback", st == "deviceMissing" and oar("aggregates") == [] and APP not in oar("levels"),
+              f"status {st}, aggregates {oar('aggregates')}")
+        oar("rule", "set", APP, bh, 150)
+        back = wait_for(lambda: rule_status() == "active", 2)
+        check("device restored", bool(back) and abs(oar("levels")[APP]["percent"] - 150) == 0, f"status {rule_status()}")
+    finally:
+        p.terminate(); p.wait()
+    subprocess.run([f"{MAC}/scripts/run-app.sh"], capture_output=True, check=True)
+    saved = [r for r in oar("rules") if r["bundleID"] == APP]
+    check("rules persist", len(saved) == 1 and saved[0]["deviceUID"] == bh and saved[0]["percent"] == 150, json.dumps(saved))
+    oar("rule", "delete", APP)
+
 if __name__ == "__main__":
-    {"basic": basic}[sys.argv[1] if len(sys.argv) > 1 else "basic"]()
+    {"basic": basic, "rules": rules}[sys.argv[1] if len(sys.argv) > 1 else "basic"]()
     print("ROUTE TEST " + ("FAIL" if failures else "PASS"))
     sys.exit(1 if failures else 0)
