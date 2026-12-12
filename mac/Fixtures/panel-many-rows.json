@@ -1,0 +1,145 @@
+{
+ "outputs": [
+  {
+   "uid": "BuiltInSpeakerDevice",
+   "name": "MacBook Air Speakers"
+  },
+  {
+   "uid": "airpods-uid",
+   "name": "AirPods Pro"
+  },
+  {
+   "uid": "BlackHole2ch_UID",
+   "name": "BlackHole 2ch"
+  },
+  {
+   "uid": "display-uid",
+   "name": "Studio Display Speakers"
+  }
+ ],
+ "systemOutputUID": "BuiltInSpeakerDevice",
+ "chromeConnected": true,
+ "chromeDevices": [
+  "MacBook Air Speakers",
+  "AirPods Pro",
+  "BlackHole 2ch (Virtual)",
+  "Studio Display Speakers"
+ ],
+ "chromeTabs": [
+  {
+   "tabId": 20,
+   "title": "Podcast \u2013 Episode 212: the history of the loudspeaker",
+   "host": "podcasts.example",
+   "mode": "remembered",
+   "label": "AirPods Pro",
+   "missing": false,
+   "percent": 100,
+   "canBoost": false,
+   "audible": true,
+   "isActive": false,
+   "level": null
+  },
+  {
+   "tabId": 21,
+   "title": "Live concert \u2013 YouTube",
+   "host": "youtube.com",
+   "mode": "captured",
+   "label": "Studio Display Speakers",
+   "missing": false,
+   "percent": 100,
+   "canBoost": true,
+   "audible": true,
+   "isActive": false,
+   "level": 0.5
+  },
+  {
+   "tabId": 22,
+   "title": "Meeting recording",
+   "host": "drive.example",
+   "mode": "default",
+   "label": "",
+   "missing": false,
+   "percent": 100,
+   "canBoost": false,
+   "audible": true,
+   "isActive": false,
+   "level": null
+  },
+  {
+   "tabId": 23,
+   "title": "Radio Paradise",
+   "host": "radioparadise.com",
+   "mode": "remembered",
+   "label": "BlackHole 2ch (Virtual)",
+   "missing": false,
+   "percent": 100,
+   "canBoost": false,
+   "audible": true,
+   "isActive": false,
+   "level": null
+  }
+ ],
+ "apps": [
+  {
+   "bundleID": "com.spotify.client",
+   "name": "Spotify",
+   "playing": true,
+   "route": "active",
+   "deviceUID": "airpods-uid",
+   "deviceName": "AirPods Pro",
+   "percent": 150,
+   "level": 0.55
+  },
+  {
+   "bundleID": "us.zoom.xos",
+   "name": "zoom.us",
+   "playing": true,
+   "route": "none",
+   "deviceUID": "",
+   "deviceName": "",
+   "percent": 100,
+   "level": null
+  },
+  {
+   "bundleID": "com.apple.Music",
+   "name": "Music",
+   "playing": true,
+   "route": "active",
+   "deviceUID": "display-uid",
+   "deviceName": "Studio Display Speakers",
+   "percent": 80,
+   "level": 0.3
+  },
+  {
+   "bundleID": "com.hnc.Discord",
+   "name": "Discord",
+   "playing": true,
+   "route": "none",
+   "deviceUID": "",
+   "deviceName": "",
+   "percent": 100,
+   "level": null
+  },
+  {
+   "bundleID": "com.google.Chrome",
+   "name": "Google Chrome",
+   "playing": true,
+   "route": "guarded",
+   "deviceUID": "",
+   "deviceName": "",
+   "percent": 100,
+   "level": null
+  },
+  {
+   "bundleID": "afplay",
+   "name": "afplay",
+   "playing": true,
+   "route": "active",
+   "deviceUID": "BlackHole2ch_UID",
+   "deviceName": "BlackHole 2ch",
+   "percent": 250,
+   "level": 0.8
+  }
+ ],
+ "showMeters": true
+}

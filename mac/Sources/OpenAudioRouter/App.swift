@@ -10,6 +10,7 @@ let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionS
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let control = ControlServer()
     let bridge = BridgeServer()
+    let panel = PanelModel()
     var devices: DeviceMonitor!
     var processes: ProcessMonitor!
     var manager: RouteManager!
@@ -26,13 +27,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         processes = ProcessMonitor()
         manager = RouteManager(store: RuleStore(), devices: devices, processes: processes)
         manager.routeAllBrowsers = Set(settings.routeAllBrowsers)
-        devices.onChange = { [unowned self] in manager.reconcile() }
-        processes.onChange = { [unowned self] in manager.reconcile() }
+        panel.app = self
+        devices.onChange = { [unowned self] in manager.reconcile(); panel.rebuild() }
+        processes.onChange = { [unowned self] in manager.reconcile(); panel.rebuild() }
+        manager.onChange = { [unowned self] in panel.rebuild() }
+        bridge.onChange = { [unowned self] in panel.rebuild() }
+        bridge.onLevels = { [unowned self] in panel.rebuild() }
         manager.reconcile()
+        panel.rebuild()
         control.handler = { [unowned self] req in try self.command(req) }
         do { try control.start() } catch { NSLog("control socket: \(error)") }
         bridge.onBrowserIdentified = { [unowned self] b in sendAllRouted(b) }
         do { try bridge.start() } catch { NSLog("bridge socket: \(error)") }
+    }
+
+    /// Opts a guarded browser in or out of native routing ("Route all of <browser>").
+    func setRouteAll(_ id: String, _ on: Bool) throws {
+        guard ChromeGuard.isGuardedBrowser(id) else { throw ControlError("\(id) isn't a guarded browser") }
+        var set = Set(settings.routeAllBrowsers.filter { $0.lowercased() != id.lowercased() })
+        if on { set.insert(id) }
+        settings.routeAllBrowsers = set.sorted()
+        try settings.save()
+        manager.routeAllBrowsers = set
+        for b in bridge.browsers.values { sendAllRouted(b) }
+        panel.rebuild()
+    }
+
+    func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
     }
 
     /// Whether the app routes this browser as a whole (the popup then says so).
@@ -142,14 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if req.args.first == "route-all" {
                 let id = try req.arg(1), flag = try req.arg(2)
                 guard flag == "on" || flag == "off" else { throw ControlError("route-all takes on or off") }
-                let on = flag == "on"
-                guard ChromeGuard.isGuardedBrowser(id) else { throw ControlError("\(id) isn't a guarded browser") }
-                var set = Set(settings.routeAllBrowsers.filter { $0.lowercased() != id.lowercased() })
-                if on { set.insert(id) }
-                settings.routeAllBrowsers = set.sorted()
-                try settings.save()
-                manager.routeAllBrowsers = set
-                for b in bridge.browsers.values { sendAllRouted(b) }
+                try setRouteAll(id, flag == "on")
             }
             return ["guarded": ChromeGuard.browsers.keys.sorted(), "routeAll": settings.routeAllBrowsers]
         case "rules":
@@ -161,6 +177,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case "aggregates":
             return DeviceMonitor.scan(includeOurs: true).filter { $0.uid.hasPrefix(aggregateUIDPrefix) }.map(\.name)
+        case "ui-state":
+            // The menu bar panel's view model, as the panel shows it right now.
+            processes.refresh()
+            panel.rebuild()
+            return try jsonObject(panel.state)
         case "state":
             processes.refresh()
             let appRows: [[String: Any]] = processes.apps.map { app in
@@ -185,7 +206,7 @@ struct OpenAudioRouterApp: App {
 
     var body: some Scene {
         MenuBarExtra("Open Audio Router", systemImage: "speaker.wave.2") {
-            PlaceholderPanel()
+            PanelHost(model: delegate.panel)
         }
         .menuBarExtraStyle(.window)
     }

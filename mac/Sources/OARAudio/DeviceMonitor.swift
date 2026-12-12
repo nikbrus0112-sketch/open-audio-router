@@ -35,7 +35,8 @@ public final class DeviceMonitor {
         onChange?()
     }
 
-    public func device(uid: String) -> AudioDevice? { devices.first { $0.uid == uid } }
+    /// "" is the current system default output.
+    public func device(uid: String) -> AudioDevice? { uid.isEmpty ? defaultDevice : devices.first { $0.uid == uid } }
     public var defaultDevice: AudioDevice? { devices.first { $0.isDefault } }
 
     public func setDefaultOutput(uid: String) throws {

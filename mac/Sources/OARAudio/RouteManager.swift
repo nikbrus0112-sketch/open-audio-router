@@ -13,6 +13,7 @@ public enum RouteStatus: String, Codable, Sendable {
 
 /// What RouteManager needs from its inputs; the monitors and AppRouter provide them,
 /// and tests substitute fakes (no Core Audio).
+/// `device(uid: "")` is the current system default output (a rule that follows it).
 public protocol DeviceLookup: AnyObject { func device(uid: String) -> AudioDevice? }
 public protocol AppLookup: AnyObject { func app(_ bundleID: String) -> AudioApp? }
 public protocol Route: AnyObject {
@@ -98,15 +99,15 @@ public final class RouteManager {
             }
         }
         for (bundle, rule) in store.rules {
-            guard mayRoute(bundle), let app = processes.app(bundle), devices.device(uid: rule.deviceUID) != nil else { continue }
+            guard mayRoute(bundle), let app = processes.app(bundle), let target = devices.device(uid: rule.deviceUID)?.uid else { continue }
             do {
                 if let r = routes[bundle] {
-                    if r.deviceUID != rule.deviceUID { try r.setDevice(rule.deviceUID); changed = true }
+                    if r.deviceUID != target { try r.setDevice(target); changed = true }
                     if Set(r.processObjectIDs) != Set(app.processObjectIDs) { try r.setProcesses(app.processObjectIDs); changed = true }
                     if r.percent != rule.percent { r.setGain(rule.percent); changed = true }
                 } else if app.playing, errors[bundle] == nil {
                     // A route stays up while the app is paused; it starts on the first sound.
-                    routes[bundle] = try makeRoute(bundle, app.processObjectIDs, rule.deviceUID, rule.percent)
+                    routes[bundle] = try makeRoute(bundle, app.processObjectIDs, target, rule.percent)
                     changed = true
                 }
             } catch {

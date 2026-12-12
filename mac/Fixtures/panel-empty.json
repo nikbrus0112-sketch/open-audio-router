@@ -1,0 +1,31 @@
+{
+ "outputs": [
+  {
+   "uid": "BuiltInSpeakerDevice",
+   "name": "MacBook Air Speakers"
+  },
+  {
+   "uid": "airpods-uid",
+   "name": "AirPods Pro"
+  },
+  {
+   "uid": "BlackHole2ch_UID",
+   "name": "BlackHole 2ch"
+  },
+  {
+   "uid": "display-uid",
+   "name": "Studio Display Speakers"
+  }
+ ],
+ "systemOutputUID": "BuiltInSpeakerDevice",
+ "chromeConnected": true,
+ "chromeDevices": [
+  "MacBook Air Speakers",
+  "AirPods Pro",
+  "BlackHole 2ch (Virtual)",
+  "Studio Display Speakers"
+ ],
+ "chromeTabs": [],
+ "apps": [],
+ "showMeters": true
+}

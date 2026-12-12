@@ -6,7 +6,7 @@ import Testing
 
 final class FakeDevices: DeviceLookup {
     var list: [AudioDevice] = [AudioDevice(id: 1, uid: "out-1", name: "Headphones", transport: "usb", isDefault: false)]
-    func device(uid: String) -> AudioDevice? { list.first { $0.uid == uid } }
+    func device(uid: String) -> AudioDevice? { uid.isEmpty ? list.first { $0.isDefault } : list.first { $0.uid == uid } }
 }
 final class FakeApps: AppLookup {
     var list: [AudioApp] = []
@@ -96,4 +96,15 @@ func makeManager() -> (RouteManager, FakeDevices, FakeApps, () -> [String]) {
             try AppRouter(bundleID: "x", processObjectIDs: [], deviceUID: "no-such-device-uid", percent: 100)
         }
     }
+}
+
+@Test func emptyDeviceFollowsSystemDefault() throws {
+    let (m, devs, apps, _) = makeManager()
+    devs.list.append(AudioDevice(id: 2, uid: "spk", name: "Speakers", transport: "builtin", isDefault: true))
+    apps.play("com.spotify.client")
+    try m.setRule(AppRule(bundleID: "com.spotify.client", deviceUID: "", percent: 150))
+    #expect(m.routes["com.spotify.client"]?.deviceUID == "spk" && m.status("com.spotify.client") == .active)
+    devs.list[1].isDefault = false; devs.list[0].isDefault = true // default moves to Headphones
+    m.reconcile()
+    #expect(m.routes["com.spotify.client"]?.deviceUID == "out-1")
 }

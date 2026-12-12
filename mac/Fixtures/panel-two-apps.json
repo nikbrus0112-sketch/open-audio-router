@@ -1,0 +1,51 @@
+{
+ "outputs": [
+  {
+   "uid": "BuiltInSpeakerDevice",
+   "name": "MacBook Air Speakers"
+  },
+  {
+   "uid": "airpods-uid",
+   "name": "AirPods Pro"
+  },
+  {
+   "uid": "BlackHole2ch_UID",
+   "name": "BlackHole 2ch"
+  },
+  {
+   "uid": "display-uid",
+   "name": "Studio Display Speakers"
+  }
+ ],
+ "systemOutputUID": "BuiltInSpeakerDevice",
+ "chromeConnected": true,
+ "chromeDevices": [
+  "MacBook Air Speakers",
+  "AirPods Pro",
+  "BlackHole 2ch (Virtual)",
+  "Studio Display Speakers"
+ ],
+ "chromeTabs": [],
+ "apps": [
+  {
+   "bundleID": "com.spotify.client",
+   "name": "Spotify",
+   "playing": true,
+   "route": "active",
+   "deviceUID": "airpods-uid",
+   "deviceName": "AirPods Pro",
+   "percent": 150,
+   "level": 0.62
+  },
+  {
+   "bundleID": "us.zoom.xos",
+   "name": "zoom.us",
+   "playing": true,
+   "route": "none",
+   "deviceUID": "",
+   "deviceName": "",
+   "percent": 100
+  }
+ ],
+ "showMeters": true
+}

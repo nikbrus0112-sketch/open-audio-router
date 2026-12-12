@@ -1,0 +1,77 @@
+{
+ "outputs": [
+  {
+   "uid": "BuiltInSpeakerDevice",
+   "name": "MacBook Air Speakers"
+  },
+  {
+   "uid": "airpods-uid",
+   "name": "AirPods Pro"
+  },
+  {
+   "uid": "BlackHole2ch_UID",
+   "name": "BlackHole 2ch"
+  },
+  {
+   "uid": "display-uid",
+   "name": "Studio Display Speakers"
+  }
+ ],
+ "systemOutputUID": "BuiltInSpeakerDevice",
+ "chromeConnected": true,
+ "chromeDevices": [
+  "MacBook Air Speakers",
+  "AirPods Pro",
+  "BlackHole 2ch (Virtual)",
+  "Studio Display Speakers"
+ ],
+ "chromeTabs": [
+  {
+   "tabId": 11,
+   "title": "Lo-fi beats to study to \u2013 YouTube",
+   "host": "youtube.com",
+   "mode": "captured",
+   "label": "AirPods Pro",
+   "missing": false,
+   "percent": 200,
+   "canBoost": true,
+   "audible": true,
+   "isActive": true,
+   "level": 0.71
+  },
+  {
+   "tabId": 12,
+   "title": "Jazz FM \u2013 live stream",
+   "host": "radio.example",
+   "mode": "remembered",
+   "label": "Studio Display Speakers",
+   "missing": false,
+   "percent": 100,
+   "canBoost": false,
+   "audible": true,
+   "isActive": false
+  }
+ ],
+ "apps": [
+  {
+   "bundleID": "com.google.Chrome",
+   "name": "Google Chrome",
+   "playing": true,
+   "route": "guarded",
+   "deviceUID": "",
+   "deviceName": "",
+   "percent": 100
+  },
+  {
+   "bundleID": "com.apple.Music",
+   "name": "Music",
+   "playing": true,
+   "route": "active",
+   "deviceUID": "BuiltInSpeakerDevice",
+   "deviceName": "MacBook Air Speakers",
+   "percent": 100,
+   "level": 0.4
+  }
+ ],
+ "showMeters": true
+}
