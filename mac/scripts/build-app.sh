@@ -14,8 +14,12 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$BIN/OpenAudioRouter" "$APP/Contents/MacOS/"
 [ -f "$BIN/oar-native-host" ] && cp "$BIN/oar-native-host" "$APP/Contents/MacOS/"
 cp "$BIN/oarctl" build/oarctl
-if [ -z "${OAR_SIGN_ID:-}" ] && security find-identity -p codesigning 2>/dev/null | grep -q '"Open Audio Router Local"'; then
-  OAR_SIGN_ID="Open Audio Router Local"
+if [ -z "${OAR_SIGN_ID:-}" ]; then
+  # Use the local identity only if it actually signs (a duplicate or broken one falls back to ad-hoc).
+  t="build/.signtest"; cp /bin/echo "$t"
+  if codesign --force --sign "Open Audio Router Local" "$t" 2>/dev/null; then OAR_SIGN_ID="Open Audio Router Local"
+  else echo "note: \"Open Audio Router Local\" can't sign (run mac/scripts/doctor.sh); signing ad-hoc"; fi
+  rm -f "$t"
 fi
 SIGN="${OAR_SIGN_ID:--}"
 codesign --force --sign "$SIGN" --identifier com.openaudiorouter.mac.oarctl build/oarctl

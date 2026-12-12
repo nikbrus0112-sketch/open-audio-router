@@ -10,11 +10,11 @@ import Foundation
 // "unknown" if they're missing. The app itself never uses them.
 
 let service = "kTCCServiceAudioCapture" as CFString
-typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int32 // C int
 typealias Request = @convention(c) (CFString, CFDictionary?, @escaping @convention(block) (Bool) -> Void) -> Void
 let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW)
 
-func preflight() -> Int? { // 0 authorized, 1 denied, other: not determined
+func preflight() -> Int32? { // 0 authorized, 1 denied, other: not determined
     guard let sym = dlsym(tcc, "TCCAccessPreflight") else { return nil }
     return unsafeBitCast(sym, to: Preflight.self)(service, nil)
 }
@@ -41,11 +41,13 @@ if state != 0 && state != 1, let sym = dlsym(tcc, "TCCAccessRequest") {
     state = preflight()
 }
 
-let err = makeTap()
-guard err == noErr else { print("tap error \(err)"); exit(1) }
+// The permission decides the result; the tap only confirms an "allowed" state works.
 switch state {
-case 0: print("allowed"); exit(0)
 case 1: print("denied"); exit(2)
-case nil: print("allowed (tap created; permission state unavailable)"); exit(0)
+case nil: print("permission state unavailable on this macOS"); exit(1)
+case 0: break
 default: print("prompt pending"); exit(3)
 }
+let err = makeTap()
+guard err == noErr else { print("allowed, but creating a tap failed (\(err))"); exit(1) }
+print("allowed")
