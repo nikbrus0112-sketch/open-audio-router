@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var processes: ProcessMonitor!
     var manager: RouteManager!
     var settings = AppSettings.load()
+    /// Rule edits from the panel and Settings (one undo list, one "system default at 100%" rule).
+    var rules: SettingsModel!
 
     func applicationWillFinishLaunching(_ note: Notification) {
         ignoreSIGPIPE()
@@ -28,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         processes = ProcessMonitor()
         manager = RouteManager(store: RuleStore(), devices: devices, processes: processes)
         manager.routeAllBrowsers = Set(settings.routeAllBrowsers)
+        rules = SettingsModel(rules: manager)
         panel.app = self
         settingsWindow.app = self
         devices.onChange = { [unowned self] in manager.reconcile(); refreshUI() }
@@ -45,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func refreshUI() {
         panel.scheduleRebuild()
-        if settingsWindow.isOpen { settingsWindow.rebuild() }
+        if settingsWindow.isOpen { settingsWindow.scheduleRebuild() }
     }
 
     /// Opts a guarded browser in or out of native routing ("Route all of <browser>").
@@ -59,28 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for b in bridge.browsers.values { sendAllRouted(b) }
         refreshUI()
     }
-
-    /// The MenuBarExtra's button in the menu bar.
-    func statusButtons() -> [NSStatusBarButton] {
-        func find(_ v: NSView?) -> [NSStatusBarButton] {
-            guard let v else { return [] }
-            if let b = v as? NSStatusBarButton { return [b] }
-            return v.subviews.flatMap(find)
-        }
-        return NSApp.windows.flatMap { find($0.contentView) }
-    }
-    /// MenuBarExtra's button has no target/action (SwiftUI tracks the mouse itself), so a test
-    /// "click" is a synthetic mouse down/up delivered to its window.
-    func click(_ button: NSStatusBarButton) {
-        guard let w = button.window else { return }
-        let p = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
-            if type == .leftMouseDown { NSApp.postEvent(e, atStart: false) } else { NSApp.postEvent(e, atStart: false) }
-        }
-    }
-    func statusButton() -> NSStatusBarButton? { statusButtons().first { $0.image != nil && $0.window?.isVisible == true } }
 
     func openSettings(_ pane: SettingsState.Pane? = nil) { settingsWindow.show(pane) }
 
@@ -225,19 +206,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try settingsWindow.testTone(d.uid)
             return "tone on \(d.name)"
         case "panel":
-            // panel open | close | state. Tries a click on the real menu bar item; SwiftUI's MenuBarExtra
-            // ignores synthetic clicks, so it then drives the same setVisible the window observer calls.
+            // panel open | close | state (tests). Drives the same setVisible the panel's window observer
+            // calls; the menu bar item itself can't be clicked from a script. Pair every open with a close:
+            // an open panel keeps the 20 Hz meters and the extension's levels stream running.
             let action = req.args.first ?? "state"
             guard ["open", "close", "state"].contains(action) else { throw ControlError("panel open|close|state") }
-            var via = "none"
-            if action != "state" && (action == "open") != panel.visible {
-                if let button = statusButton() { click(button) }
-                let end = Date().addingTimeInterval(0.5)
-                while panel.visible != (action == "open") && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-                via = panel.visible == (action == "open") ? "click" : "direct"
-                if via == "direct" { panel.setVisible(action == "open") }
-            }
-            return ["visible": panel.visible, "metersOn": bridge.metersOn, "via": via]
+            if action != "state" { panel.setVisible(action == "open") }
+            return ["visible": panel.visible, "metersOn": bridge.metersOn]
         case "ui-state":
             // The menu bar panel's view model, as the panel shows it right now.
             processes.refresh()

@@ -108,3 +108,31 @@ func makeManager() -> (RouteManager, FakeDevices, FakeApps, () -> [String]) {
     m.reconcile()
     #expect(m.routes["com.spotify.client"]?.deviceUID == "out-1")
 }
+
+final class FlakyRoute: Route {
+    var deviceUID: String, processObjectIDs: [AudioObjectID], percent: Int
+    var level: (rms: Float, peak: Float) = (0, 0)
+    init(_ ids: [AudioObjectID], _ uid: String, _ p: Int) { processObjectIDs = ids; deviceUID = uid; percent = p }
+    func setDevice(_ uid: String) throws { if uid == "airplay" { throw NSError(domain: "x", code: 1) }; deviceUID = uid }
+    func setProcesses(_ ids: [AudioObjectID]) throws { processObjectIDs = ids }
+    func setGain(_ p: Int) { percent = p }
+    func stop() {}
+}
+
+@Test func failedDefaultRouteRetriesWhenDefaultMovesBack() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("oar-rm-\(UUID()).json")
+    let d = FakeDevices(), a = FakeApps()
+    d.list = [AudioDevice(id: 2, uid: "spk", name: "Speakers", transport: "builtin", isDefault: true),
+              AudioDevice(id: 3, uid: "airplay", name: "TV", transport: "airplay", isDefault: false)]
+    let m = RouteManager(store: RuleStore(url: url), devices: d, processes: a) { _, ids, uid, p in
+        if uid == "airplay" { throw NSError(domain: "x", code: 1) }
+        return FlakyRoute(ids, uid, p)
+    }
+    a.play("com.spotify.client")
+    try m.setRule(AppRule(bundleID: "com.spotify.client", deviceUID: "", percent: 150))
+    #expect(m.status("com.spotify.client") == .active)
+    d.list[0].isDefault = false; d.list[1].isDefault = true; m.reconcile()  // default → AirPlay, fails
+    #expect(m.status("com.spotify.client") == .failed)
+    d.list[0].isDefault = true; d.list[1].isDefault = false; m.reconcile()  // back to speakers
+    #expect(m.status("com.spotify.client") == .active && m.routes["com.spotify.client"]?.deviceUID == "spk")
+}

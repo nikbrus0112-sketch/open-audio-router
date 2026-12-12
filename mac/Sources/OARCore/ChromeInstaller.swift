@@ -12,6 +12,13 @@ public enum ChromeInstaller {
         public let bundleID: String
     }
 
+    /// Where an installed copy may live. Install/Repair refuses other locations: a dev build
+    /// or an app run from Downloads (App Translocation gives it a random path that vanishes).
+    public static func isInstalledLocation(_ bundlePath: String, home: String) -> Bool {
+        !bundlePath.contains("/AppTranslocation/")
+            && (bundlePath.hasPrefix("/Applications/") || bundlePath.hasPrefix(home + "/Applications/"))
+    }
+
     /// Same order and folders as install.sh's BROWSERS list.
     public static let browsers: [Browser] = [
         .init(folder: "Google/Chrome", name: "Google Chrome", bundleID: "com.google.Chrome"),
@@ -59,22 +66,33 @@ public enum ChromeInstaller {
         }
     }
 
+    public struct InstallResult: Sendable {
+        public var written: [URL] = []
+        public var failed: [(browser: String, error: String)] = []
+    }
+
     /// Writes the manifest into every browser folder found and records the files in
-    /// installed-files.txt (so install.sh --uninstall removes them). Returns what was written.
+    /// installed-files.txt (so install.sh --uninstall removes them). Like install.sh, a folder
+    /// that can't be written is skipped and the rest still installed; the list is always written.
     @discardableResult
-    public static func install(home: URL, hostPath: String) throws -> [URL] {
-        var written: [URL] = []
+    public static func install(home: URL, hostPath: String) throws -> InstallResult {
+        var r = InstallResult()
         for f in scan(home: home, hostPath: hostPath) {
             let url = manifestURL(f.browser, home: home)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(manifest(hostPath: hostPath).utf8).write(to: url, options: .atomic)
-            written.append(url)
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(manifest(hostPath: hostPath).utf8).write(to: url, options: .atomic)
+                r.written.append(url)
+            } catch {
+                r.failed.append((f.browser.name, error.localizedDescription))
+            }
         }
+        let written = r.written
         let list = home.appendingPathComponent("Library/Application Support/OpenAudioRouter/installed-files.txt")
         try FileManager.default.createDirectory(at: list.deletingLastPathComponent(), withIntermediateDirectories: true)
         let old = ((try? String(contentsOf: list, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
         let lines = Set(old + written.map(\.path)).sorted()
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: list, options: .atomic)
-        return written
+        return r
     }
 }

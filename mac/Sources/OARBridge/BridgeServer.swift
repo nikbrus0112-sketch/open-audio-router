@@ -87,7 +87,8 @@ public final class BridgeServer {
             guard let m = try? dec.decode(MixerState.self, from: line) else { return }
             DispatchQueue.main.async { self.browsers[key]?.mixer = m; self.onChange?() }
         case "levels":
-            guard let m = try? dec.decode(LevelsMessage.self, from: line) else { return }
+            // Levels already in flight when meters went off would leave stale bars.
+            guard metersOnLocked, let m = try? dec.decode(LevelsMessage.self, from: line) else { return }
             DispatchQueue.main.async { self.browsers[key]?.levels = m.levels; self.onLevels?() }
         case "hello":
             guard let m = try? dec.decode(HelloMessage.self, from: line) else { return }

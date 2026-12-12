@@ -16,6 +16,7 @@ public struct WindowVisibility: NSViewRepresentable {
         private var kvo: NSKeyValueObservation?
         init(_ changed: @escaping (NSWindow?, Bool) -> Void) { self.changed = changed; super.init(frame: .zero) }
         public required init?(coder: NSCoder) { fatalError() }
+        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
 
         override public func viewDidMoveToWindow() {
             tokens.forEach(NotificationCenter.default.removeObserver)

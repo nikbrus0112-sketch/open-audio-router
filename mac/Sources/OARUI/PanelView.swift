@@ -149,7 +149,7 @@ struct TabRowView: View {
                                accessibility: "Output for \(tab.title)") { actions.setTabDevice(tab, $0) }
                 }
                 if tab.canBoost {
-                    VolumeRow(percent: $percent, accessibility: "Volume for \(tab.title)") { actions.setTabVolume(tab, $0) }
+                    VolumeRow(percent: $percent, current: tab.percent, accessibility: "Volume for \(tab.title)") { actions.setTabVolume(tab, $0) }
                     if showMeters, let l = tab.level { MeterBar(level: l) }
                 } else if tab.mode != "unroutable" {
                     HStack(spacing: 6) {
@@ -202,7 +202,7 @@ struct AppRowView: View {
                         Text("\(app.deviceName.isEmpty ? "Device" : app.deviceName) isn’t connected; playing on the system output")
                             .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
-                    VolumeRow(percent: $percent, accessibility: "Volume for \(app.name)") { actions.setAppVolume(app.bundleID, $0) }
+                    VolumeRow(percent: $percent, current: app.percent, accessibility: "Volume for \(app.name)") { actions.setAppVolume(app.bundleID, $0) }
                     if showMeters, let l = app.level { MeterBar(level: l) }
                 }
             }
@@ -243,20 +243,41 @@ struct DeviceMenu: View {
 
 struct VolumeRow: View {
     @Binding var percent: Double
+    let current: Int                 // the saved value; changes from elsewhere aren't echoed back
     let accessibility: String
     let commit: (Int) -> Void
+    @State private var dragging = false
+    @State private var committed: Int?
+    @State private var pending: DispatchWorkItem?
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "speaker.fill").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
             Slider(value: $percent, in: 0...300) { editing in
+                dragging = editing
                 percent = (percent / 5).rounded() * 5
-                if !editing { commit(Int(percent)) }
+                if !editing { send() }
             }
-                .controlSize(.mini)
-                .accessibilityLabel(accessibility)
-                .accessibilityValue("\(Int(percent)) percent")
+            .controlSize(.mini)
+            .accessibilityLabel(accessibility)
+            .accessibilityValue("\(Int(percent)) percent")
             PercentText(percent: Int(percent))
         }
+        // Arrow keys and VoiceOver increments change the value without editing callbacks.
+        .onChange(of: percent) { _, p in
+            guard !dragging, Int(p) != current, Int(p) != committed else { return }
+            pending?.cancel()
+            let w = DispatchWorkItem { send() }
+            pending = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+        }
+    }
+
+    private func send() {
+        pending?.cancel()
+        let p = Int(percent)
+        guard p != current || committed != nil && p != committed else { return }
+        committed = p
+        commit(p)
     }
 }

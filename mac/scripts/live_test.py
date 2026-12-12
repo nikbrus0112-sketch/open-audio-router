@@ -28,8 +28,9 @@ oar("route", "oar-tone", "BlackHole 2ch", 100)
 tone = subprocess.Popen([TONE, "8", "0.2"], env={**os.environ, "OAR_TONE_TREMOLO": "0.7"}, stdout=subprocess.DEVNULL)
 try:
     opened = oar("panel", "open")
-    time.sleep(1.5)  # route starts on first sound
     level = lambda: next((a.get("level") for a in oar("ui-state")["apps"] if a["bundleID"] == "oar-tone"), None)
+    end = time.time() + 5  # the route starts on the first sound; wait for its first buffers
+    while not (level() or 0) > 0 and time.time() < end: time.sleep(0.1)
     a = level(); time.sleep(0.5); b = level()
     check("live meters", opened["visible"] and opened["metersOn"] and a is not None and b is not None and a > 0 and abs(a - b) > 0.01,
           f"panel {opened}; oar-tone meter {a} → {b} 0.5 s apart")

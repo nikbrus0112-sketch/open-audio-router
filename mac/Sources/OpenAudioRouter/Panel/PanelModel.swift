@@ -19,9 +19,16 @@ final class PanelModel: ObservableObject {
     private var lastRebuild = Date.distantPast
 
     func setVisible(_ v: Bool) {
-        guard v != visible, let app else { return }
+        guard v != visible else { return }
         visible = v
-        let meters = v && app.settings.showMeters
+        updateMeters()
+    }
+
+    /// Meters run while the panel is visible and "Show level meters" is on.
+    func updateMeters() {
+        guard let app else { return }
+        let meters = visible && app.settings.showMeters
+        if meters == (meterTimer != nil) { rebuild(); return }
         app.bridge.setMeters(meters)
         meterTimer?.invalidate()
         meterTimer = nil
@@ -113,18 +120,10 @@ final class PanelModel: ObservableObject {
         return a
     }
 
-    /// Device "" = system default. System default at 100% needs no rule at all.
     private func setRule(_ bundle: String, uid: String?, percent: Int?) {
-        guard let app, let manager = app.manager else { return }
-        let old = manager.store.rules[bundle]
-        let uid = uid ?? old?.deviceUID ?? ""
-        let percent = percent ?? old?.percent ?? Volume.defaultPercent
+        guard let app else { return }
         do {
-            if uid.isEmpty && percent == Volume.defaultPercent {
-                if old != nil { try manager.deleteRule(bundle) }
-            } else {
-                try manager.setRule(AppRule(bundleID: bundle, deviceUID: uid, deviceName: app.devices.device(uid: uid)?.name ?? old?.deviceName ?? "", percent: percent))
-            }
+            try app.rules.set(bundle, uid: uid, percent: percent, deviceName: uid.flatMap { app.devices.device(uid: $0)?.name } ?? "")
             report(nil)
         } catch { report(error) }
     }
@@ -136,8 +135,11 @@ struct PanelHost: View {
     var body: some View {
         PanelView(state: model.state, actions: model.actions)
             .background(WindowVisibility { window, visible in
-                model.window = window
-                model.setVisible(visible)
+                // Not during a view update: setVisible publishes state.
+                DispatchQueue.main.async {
+                    model.window = window
+                    model.setVisible(visible)
+                }
             })
     }
 }

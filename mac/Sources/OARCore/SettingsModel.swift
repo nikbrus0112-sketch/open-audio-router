@@ -17,7 +17,10 @@ public final class SettingsModel {
     public init(rules: RuleEditing) { self.rules = rules }
 
     public var sortedRules: [AppRule] { rules.savedRules.values.sorted { $0.bundleID.lowercased() < $1.bundleID.lowercased() } }
-    public var canUndo: Bool { !forgotten.isEmpty }
+    /// A forgotten rule whose app has a rule again (set since) is stale: undoing it would overwrite that.
+    private func dropStale() { forgotten.removeAll { rules.savedRules[$0.bundleID] != nil } }
+    public var nextUndo: AppRule? { forgotten.last { rules.savedRules[$0.bundleID] == nil } }
+    public var canUndo: Bool { nextUndo != nil }
 
     public func forget(_ bundleID: String) throws {
         guard let r = rules.savedRules[bundleID] else { return }
@@ -27,23 +30,24 @@ public final class SettingsModel {
 
     @discardableResult
     public func undo() throws -> AppRule? {
+        dropStale()
         guard let r = forgotten.last else { return nil }
         try rules.setRule(r)
         forgotten.removeLast()
         return r
     }
 
-    /// `uid` "" = follow the system default output.
-    public func setDevice(_ bundleID: String, uid: String, name: String) throws {
-        guard var r = rules.savedRules[bundleID] else { return }
-        r.deviceUID = uid
-        r.deviceName = name
-        try rules.setRule(r)
-    }
-
-    public func setPercent(_ bundleID: String, _ percent: Int) throws {
-        guard var r = rules.savedRules[bundleID] else { return }
-        r.percent = Volume.clamp(Double(percent))
-        try rules.setRule(r)
+    /// The one way rules are edited (panel and Settings). `uid` "" = follow the system default;
+    /// nil keeps the current device or volume. System default at 100% needs no rule, so it's deleted.
+    public func set(_ bundleID: String, uid: String? = nil, percent: Int? = nil, deviceName: String = "") throws {
+        let old = rules.savedRules[bundleID]
+        let uid = uid ?? old?.deviceUID ?? ""
+        let percent = Volume.clamp(Double(percent ?? old?.percent ?? Volume.defaultPercent))
+        if uid.isEmpty && percent == Volume.defaultPercent {
+            if old != nil { try rules.deleteRule(bundleID) }
+            return
+        }
+        let name = uid.isEmpty ? "" : (deviceName.isEmpty && uid == old?.deviceUID ? old?.deviceName ?? "" : deviceName)
+        try rules.setRule(AppRule(bundleID: bundleID, deviceUID: uid, deviceName: name, percent: percent))
     }
 }

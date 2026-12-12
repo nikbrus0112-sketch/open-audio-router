@@ -40,6 +40,8 @@ public final class RouteManager {
     let makeRoute: Factory
     public private(set) var routes: [String: Route] = [:]
     public private(set) var errors: [String: String] = [:]
+    /// The device a failed route was aimed at; a different target (default output moved) retries.
+    var errorTargets: [String: String] = [:]
     /// Called after every reconcile that changed something (main queue).
     public var onChange: (() -> Void)?
     /// Browsers the user opted into native routing ("Route all of Chrome").
@@ -87,8 +89,9 @@ public final class RouteManager {
         var changed = false
         // A failure is retried once its cause may have changed: the app restarted or the device came and went.
         for bundle in errors.keys where processes.app(bundle) == nil
-            || store.rules[bundle].map({ devices.device(uid: $0.deviceUID) == nil }) ?? true {
+            || store.rules[bundle].map({ devices.device(uid: $0.deviceUID)?.uid != errorTargets[bundle] }) ?? true {
             errors[bundle] = nil
+            errorTargets[bundle] = nil
         }
         for (bundle, router) in routes {
             let rule = store.rules[bundle]
@@ -113,7 +116,8 @@ public final class RouteManager {
                 }
             } catch {
                 routes.removeValue(forKey: bundle)?.stop()
-                errors[bundle] = "\(error)" // not retried until the rule changes
+                errors[bundle] = "\(error)" // retried when the rule, the app or the target device changes
+                errorTargets[bundle] = target
                 changed = true
             }
         }
