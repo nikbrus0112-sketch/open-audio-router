@@ -4,6 +4,7 @@ import Foundation
 import OARAudio
 
 // oar-tone [seconds=10] [amplitude=0.1] [device name substring="BlackHole 2ch"]
+// OAR_TONE_TREMOLO=<Hz> swings the level between 10% and 100% (for live meter tests).
 // A test sound source that plays a 440 Hz sine to a virtual device so tests are
 // silent in the room. It refuses to play if the device isn't there (never falls
 // back to the speakers).
@@ -25,13 +26,16 @@ do { try engine.outputNode.auAudioUnit.setDeviceID(dev.id) } catch {
 }
 let format = engine.outputNode.outputFormat(forBus: 0)
 let rate = format.sampleRate
-var phase = 0.0
+var phase = 0.0, t = 0.0
 let step = 2 * Double.pi * 440 / rate
+let tremolo = Double(ProcessInfo.processInfo.environment["OAR_TONE_TREMOLO"] ?? "") ?? 0
 let source = AVAudioSourceNode { _, _, frames, abl -> OSStatus in
     let bufs = UnsafeMutableAudioBufferListPointer(abl)
     for f in 0..<Int(frames) {
-        let v = amp * Float(sin(phase))
+        let env = tremolo > 0 ? Float(0.55 + 0.45 * sin(2 * Double.pi * tremolo * t)) : 1
+        let v = amp * env * Float(sin(phase))
         phase += step
+        t += 1 / rate
         if phase > 2 * Double.pi { phase -= 2 * Double.pi }
         for b in bufs { b.mData!.assumingMemoryBound(to: Float.self)[f] = v }
     }

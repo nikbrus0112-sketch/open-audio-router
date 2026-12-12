@@ -151,7 +151,25 @@ func sourceControlsWithoutLabels() throws -> (checked: Int, missing: [String]) {
 
 var failures: [String] = []
 var warnings: [String] = []
+
+/// The panel's meters follow WindowVisibility; check it sees a window ordered in and out.
+/// Uses a 2×2 transparent window in the screen corner, so nothing visible flashes.
+@MainActor func windowVisibilityWorks() -> (Bool, [Bool]) {
+    var seen: [Bool] = []
+    let host = NSHostingView(rootView: Color.clear.frame(width: 2, height: 2).background(WindowVisibility { _, v in seen.append(v) }))
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 2, height: 2), styleMask: [.borderless], backing: .buffered, defer: false)
+    w.isOpaque = false; w.backgroundColor = .clear; w.ignoresMouseEvents = true; w.level = .floating
+    w.contentView = host
+    func spin() { RunLoop.main.run(until: Date().addingTimeInterval(0.4)) }
+    w.orderFrontRegardless(); spin()
+    let shown = seen.last == true
+    w.orderOut(nil); spin()
+    return (shown && seen.last == false, seen)
+}
 var count = 0
+let (visOK, visSeen) = MainActor.assumeIsolated { windowVisibilityWorks() }
+print("window visibility: \(visOK ? "ok" : "BROKEN") \(visSeen)")
+if !visOK { failures.append("WindowVisibility didn't report a window ordered in and out: \(visSeen)") }
 let lint = try sourceControlsWithoutLabels()
 print("source walk: \(lint.checked) controls in Sources/OARUI, \(lint.missing.count) without a label")
 for m in lint.missing { failures.append("control without an accessibility label: \(m)") }

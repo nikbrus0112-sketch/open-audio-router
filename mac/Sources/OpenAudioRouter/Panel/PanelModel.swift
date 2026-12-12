@@ -11,9 +11,43 @@ final class PanelModel: ObservableObject {
     @Published private(set) var state = PanelState()
     weak var app: AppDelegate?
     private var message: String?
+    /// The menu bar panel is on screen: meters tick at 20 Hz and the extension streams levels.
+    private(set) var visible = false
+    weak var window: NSWindow?
+    private var meterTimer: Timer?
+    private var rebuildPending = false
+    private var lastRebuild = Date.distantPast
+
+    func setVisible(_ v: Bool) {
+        guard v != visible, let app else { return }
+        visible = v
+        let meters = v && app.settings.showMeters
+        app.bridge.setMeters(meters)
+        meterTimer?.invalidate()
+        meterTimer = nil
+        if meters {
+            let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.rebuild() }
+            RunLoop.main.add(t, forMode: .common) // keeps ticking while a menu is tracking
+            meterTimer = t
+        }
+        rebuild()
+    }
+
+    /// Coalesces bursts (Chrome pushes, process churn) to at most ~10 rebuilds a second.
+    /// While the meter timer runs it already rebuilds at 20 Hz.
+    func scheduleRebuild() {
+        guard meterTimer == nil, !rebuildPending else { return }
+        rebuildPending = true
+        let wait = max(0, 0.1 - Date().timeIntervalSince(lastRebuild))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            self?.rebuildPending = false
+            self?.rebuild()
+        }
+    }
 
     func rebuild() {
         guard let app, let manager = app.manager else { return }
+        lastRebuild = Date()
         let devices = app.devices!, processes = app.processes!, bridge = app.bridge
         let rules = manager.store.rules
         let bar = { (peak: Double) -> Double in Meter.toBar(Meter.toDbfs(peak)) }
@@ -99,5 +133,12 @@ final class PanelModel: ObservableObject {
 /// Observes the model so the menu bar panel redraws when state changes.
 struct PanelHost: View {
     @ObservedObject var model: PanelModel
-    var body: some View { PanelView(state: model.state, actions: model.actions) }
+    var body: some View {
+        PanelView(state: model.state, actions: model.actions)
+            .background(WindowVisibility { window, visible in
+                model.window = window
+                model.setVisible(visible)
+            })
+    }
 }
+

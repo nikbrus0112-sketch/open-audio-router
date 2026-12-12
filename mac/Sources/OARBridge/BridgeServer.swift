@@ -108,6 +108,7 @@ public final class BridgeServer {
     public func setMeters(_ on: Bool) {
         lock.lock(); metersFlag = on; lock.unlock()
         metersOn = on
+        if !on { for k in browsers.keys { browsers[k]?.levels = [:] } } // no stale bars next time
         note("meters \(on ? "on" : "off")")
         server.broadcast(["type": "meters", "on": on])
     }

@@ -94,6 +94,34 @@ with sync_playwright() as p:
     status = sw.evaluate("() => self.__oarBridge.status")
     check("e2e: reconnect", bool(back) and time.time() - t1 <= 5 and status == "connected" and not errors,
           f"tab back after {time.time() - t1:.2f} s, bridge {status}, errors {errors[:3]}")
+    # Stage 18: with the panel open, ui-state shows a captured tab's level (from the extension's
+    # levels stream) and a routed app's level. Like smoke.py, the capture is a self-test oscillator
+    # in the offscreen engine (Chrome is muted); the app sound is oar-tone into BlackHole.
+    tab = wait_for(lambda: next((r for r in oar("tabs")["tabs"] if r.get("host") == "127.0.0.1"), None), 5)
+    # The self-test oscillator needs the offscreen engine's test-only flag (as in smoke.py).
+    sw.evaluate("""async () => { for (const c of await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })) await chrome.offscreen.closeDocument();
+        await chrome.offscreen.createDocument({ url: 'src/offscreen/offscreen.html?selftest=1', reasons: ['USER_MEDIA'], justification: 'e2e' }); }""")
+    sw.evaluate("(id) => chrome.storage.session.set({ forced: { [id]: { label: 'Fake Audio Output 1', percent: 100 } } })", tab["tabId"])
+    sw.evaluate("(id) => chrome.runtime.sendMessage({ target: 'offscreen', type: 'selfTest', tabId: id, amplitude: 0.5, percent: 100 })", tab["tabId"])
+    oar("route", "oar-tone", "BlackHole 2ch", 100)
+    tone = subprocess.Popen([str(MAC / "build" / "oar-tone"), "8", "0.2"], stdout=subprocess.DEVNULL)
+    try:
+        oar("panel", "open")
+        def both():
+            ui = oar("ui-state")
+            t = next((r for r in ui["chromeTabs"] if r["tabId"] == tab["tabId"] and r["mode"] == "captured" and (r.get("level") or 0) > 0), None)
+            a = next((r for r in ui["apps"] if r["bundleID"] == "oar-tone" and (r.get("level") or 0) > 0), None)
+            return (t, a) if t and a else None
+        got = wait_for(both, 6)
+        check("e2e: panel shows a Chrome tab and an app with live meters", bool(got),
+              json.dumps({"tab": {k: got[0][k] for k in ("title", "mode", "level")}, "app": {k: got[1][k] for k in ("name", "route", "level")}}) if got else "no levels")
+    finally:
+        oar("panel", "close")
+        tone.terminate(); tone.wait()
+        oar("unroute", "oar-tone")
+        sw.evaluate("(id) => chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop', tabId: id })", tab["tabId"])
+        sw.evaluate("() => chrome.storage.session.set({ forced: {} }).then(() => chrome.offscreen.closeDocument())")
+
     # The host says which browser it serves; the app tells that browser when it routes all of it.
     CFT = "com.google.chrome.for.testing"
     br = oar("tabs", "--debug")["browsers"]

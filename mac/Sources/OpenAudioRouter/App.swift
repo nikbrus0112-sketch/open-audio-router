@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         processes.onChange = { [unowned self] in manager.reconcile(); refreshUI() }
         manager.onChange = { [unowned self] in refreshUI() }
         bridge.onChange = { [unowned self] in refreshUI() }
-        bridge.onLevels = { [unowned self] in panel.rebuild() }
+        bridge.onLevels = { [unowned self] in panel.scheduleRebuild() }
         manager.reconcile()
         panel.rebuild()
         control.handler = { [unowned self] req in try self.command(req) }
@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func refreshUI() {
-        panel.rebuild()
+        panel.scheduleRebuild()
         if settingsWindow.isOpen { settingsWindow.rebuild() }
     }
 
@@ -59,6 +59,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for b in bridge.browsers.values { sendAllRouted(b) }
         refreshUI()
     }
+
+    /// The MenuBarExtra's button in the menu bar.
+    func statusButtons() -> [NSStatusBarButton] {
+        func find(_ v: NSView?) -> [NSStatusBarButton] {
+            guard let v else { return [] }
+            if let b = v as? NSStatusBarButton { return [b] }
+            return v.subviews.flatMap(find)
+        }
+        return NSApp.windows.flatMap { find($0.contentView) }
+    }
+    /// MenuBarExtra's button has no target/action (SwiftUI tracks the mouse itself), so a test
+    /// "click" is a synthetic mouse down/up delivered to its window.
+    func click(_ button: NSStatusBarButton) {
+        guard let w = button.window else { return }
+        let p = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+            if type == .leftMouseDown { NSApp.postEvent(e, atStart: false) } else { NSApp.postEvent(e, atStart: false) }
+        }
+    }
+    func statusButton() -> NSStatusBarButton? { statusButtons().first { $0.image != nil && $0.window?.isVisible == true } }
 
     func openSettings(_ pane: SettingsState.Pane? = nil) { settingsWindow.show(pane) }
 
@@ -202,6 +224,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let d = try resolveDevice(try req.arg(0))
             try settingsWindow.testTone(d.uid)
             return "tone on \(d.name)"
+        case "panel":
+            // panel open | close | state. Tries a click on the real menu bar item; SwiftUI's MenuBarExtra
+            // ignores synthetic clicks, so it then drives the same setVisible the window observer calls.
+            let action = req.args.first ?? "state"
+            guard ["open", "close", "state"].contains(action) else { throw ControlError("panel open|close|state") }
+            var via = "none"
+            if action != "state" && (action == "open") != panel.visible {
+                if let button = statusButton() { click(button) }
+                let end = Date().addingTimeInterval(0.5)
+                while panel.visible != (action == "open") && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+                via = panel.visible == (action == "open") ? "click" : "direct"
+                if via == "direct" { panel.setVisible(action == "open") }
+            }
+            return ["visible": panel.visible, "metersOn": bridge.metersOn, "via": via]
         case "ui-state":
             // The menu bar panel's view model, as the panel shows it right now.
             processes.refresh()
